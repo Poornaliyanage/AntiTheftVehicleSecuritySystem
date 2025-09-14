@@ -1,0 +1,2283 @@
+   1               		.file	"main.c"
+   2               	__SP_H__ = 0x3e
+   3               	__SP_L__ = 0x3d
+   4               	__SREG__ = 0x3f
+   5               	__tmp_reg__ = 0
+   6               	__zero_reg__ = 1
+   7               		.text
+   8               	.Ltext0:
+   9               		.cfi_sections	.debug_frame
+  10               	.global	checkUID
+  12               	checkUID:
+  13               	.LFB7:
+  14               		.file 1 "main.c"
+   1:main.c        **** #include <avr/io.h>
+   2:main.c        **** #include <util/delay.h>
+   3:main.c        **** #include <avr/eeprom.h>
+   4:main.c        **** #include <string.h>
+   5:main.c        **** 
+   6:main.c        **** #define LCD_ADDR 0x27			//A1, A2 & A0 are seperated in i2c module. Then 0x27
+   7:main.c        **** 
+   8:main.c        **** #define IGNITION_PIN PD3		//Ignition authentication for vehicle
+   9:main.c        **** 
+  10:main.c        **** // RFID tag detection and troubleshoot
+  11:main.c        **** #define MI_OK                 0
+  12:main.c        **** #define MI_NOTAGERR           1
+  13:main.c        **** #define MI_ERR                2
+  14:main.c        **** 
+  15:main.c        **** // MFRC522 commands
+  16:main.c        **** #define PCD_IDLE              0x00
+  17:main.c        **** #define PCD_AUTHENT           0x0E
+  18:main.c        **** #define PCD_RECEIVE           0x08
+  19:main.c        **** #define PCD_TRANSMIT          0x04
+  20:main.c        **** #define PCD_TRANSCEIVE        0x0C
+  21:main.c        **** #define PCD_RESETPHASE        0x0F
+  22:main.c        **** #define PCD_CALCCRC           0x03
+  23:main.c        **** 
+  24:main.c        **** // MFRC522 registers
+  25:main.c        **** #define CommandReg            0x01
+  26:main.c        **** #define CommIEnReg            0x02
+  27:main.c        **** #define CommIrqReg            0x04
+  28:main.c        **** #define ErrorReg              0x06
+  29:main.c        **** #define Status1Reg            0x07
+  30:main.c        **** #define Status2Reg            0x08
+  31:main.c        **** #define FIFODataReg           0x09
+  32:main.c        **** #define FIFOLevelReg          0x0A
+  33:main.c        **** #define ControlReg            0x0C
+  34:main.c        **** #define BitFramingReg         0x0D
+  35:main.c        **** #define ModeReg               0x11
+  36:main.c        **** #define TxModeReg             0x12
+  37:main.c        **** #define RxModeReg             0x13
+  38:main.c        **** #define TxControlReg          0x14
+  39:main.c        **** #define TxASKReg              0x15
+  40:main.c        **** #define TModeReg              0x2A
+  41:main.c        **** #define TPrescalerReg         0x2B
+  42:main.c        **** #define TReloadRegH           0x2C
+  43:main.c        **** #define TReloadRegL           0x2D
+  44:main.c        **** 
+  45:main.c        **** // Mifare_One card command set
+  46:main.c        **** #define PICC_REQIDL           0x26
+  47:main.c        **** #define PICC_REQALL           0x52
+  48:main.c        **** #define PICC_ANTICOLL         0x93	//for if condition
+  49:main.c        **** 
+  50:main.c        **** #define MAX_LEN 16			//To save the string UID
+  51:main.c        **** 
+  52:main.c        **** const uint8_t validUID1[4] = {0x93, 0xF0, 0xE1, 0x24};  // Card 1 UID (White card)
+  53:main.c        **** const uint8_t validUID2[4] = {0x23, 0xB5, 0xFA, 0x12};  // Card 2 UID (Blue tag)
+  54:main.c        **** 
+  55:main.c        **** void initSPI(void);
+  56:main.c        **** void SPI_send(char data);
+  57:main.c        **** char SPI_receive(void);
+  58:main.c        **** void initiate_ignition(void);
+  59:main.c        **** void ignition_on(void);
+  60:main.c        **** uint8_t checkUID(uint8_t *serial);
+  61:main.c        **** void LCD_Init(void);
+  62:main.c        **** void LCD_SendCommand(uint8_t cmd);
+  63:main.c        **** void LCD_SendData(uint8_t data);
+  64:main.c        **** void LCD_Print(char *str);
+  65:main.c        **** void MFRC522_init(void);
+  66:main.c        **** void MFRC522_reset(void);
+  67:main.c        **** void MFRC522_write(uint8_t addr, uint8_t val);
+  68:main.c        **** uint8_t MFRC522_read(uint8_t addr);
+  69:main.c        **** void MFRC522_setBitMask(uint8_t reg, uint8_t mask);
+  70:main.c        **** void MFRC522_clearBitMask(uint8_t reg, uint8_t mask);
+  71:main.c        **** void MFRC522_antennaOn(void);
+  72:main.c        **** uint8_t MFRC522_request(uint8_t reqMode, uint8_t *TagType);
+  73:main.c        **** uint8_t MFRC522_toCard(uint8_t command, uint8_t *sendData, uint8_t sendLen, uint8_t *backData, uint
+  74:main.c        **** uint8_t MFRC522_anticoll(uint8_t *serNum);
+  75:main.c        **** void i2c_init(void);
+  76:main.c        **** void i2c_start(uint8_t address);
+  77:main.c        **** void i2c_stop(void);
+  78:main.c        **** void i2c_write(uint8_t data);
+  79:main.c        **** 
+  80:main.c        **** int main(void) {
+  81:main.c        ****     uint8_t status;
+  82:main.c        ****     uint8_t str[MAX_LEN];
+  83:main.c        **** 
+  84:main.c        ****     initSPI();
+  85:main.c        ****     initiate_ignition();
+  86:main.c        ****     MFRC522_init();
+  87:main.c        ****     i2c_init();  // Initialize I2C communication for LCD
+  88:main.c        ****     LCD_Init();
+  89:main.c        **** 
+  90:main.c        ****     DDRD |= (1 << IGNITION_PIN); // Set IGNITION_PIN as output
+  91:main.c        **** 
+  92:main.c        ****     LCD_Print("Scan vehicle ID");
+  93:main.c        **** 
+  94:main.c        ****     while (1) {
+  95:main.c        ****         status = MFRC522_request(PICC_REQIDL, str);
+  96:main.c        ****         if (status == MI_OK) {
+  97:main.c        ****             status = MFRC522_anticoll(str);
+  98:main.c        ****             if (status == MI_OK) {
+  99:main.c        ****                 LCD_SendCommand(0x01);  // Clear the LCD
+ 100:main.c        ****                 LCD_Print("Scanning...");
+ 101:main.c        ****                 _delay_ms(50);
+ 102:main.c        **** 
+ 103:main.c        ****                 if (checkUID(str)) {
+ 104:main.c        ****                     LCD_SendCommand(0x01);  // Clear the LCD
+ 105:main.c        ****                     LCD_Print("Access Granted");
+ 106:main.c        ****                     ignition_on();  // Ignition will turn on if the card matches predefined UIDs
+ 107:main.c        ****                     _delay_ms(200); // Delay to show the message
+ 108:main.c        ****                 } else {
+ 109:main.c        ****                     LCD_SendCommand(0x01);  // Clear the LCD
+ 110:main.c        ****                     LCD_Print("Access Denied");
+ 111:main.c        ****                     _delay_ms(200); // Delay to show the message
+ 112:main.c        ****                 }
+ 113:main.c        ****                 LCD_SendCommand(0x01);  // Clear the LCD
+ 114:main.c        ****                 LCD_Print("Scan vehicle ID");
+ 115:main.c        ****             }
+ 116:main.c        ****         }
+ 117:main.c        ****     }
+ 118:main.c        **** }
+ 119:main.c        **** 
+ 120:main.c        **** uint8_t checkUID(uint8_t *serial) {
+  15               		.loc 1 120 0
+  16               		.cfi_startproc
+  17               	.LVL0:
+  18 0000 CF93      		push r28
+  19               	.LCFI0:
+  20               		.cfi_def_cfa_offset 3
+  21               		.cfi_offset 28, -2
+  22 0002 DF93      		push r29
+  23               	.LCFI1:
+  24               		.cfi_def_cfa_offset 4
+  25               		.cfi_offset 29, -3
+  26               	/* prologue: function */
+  27               	/* frame size = 0 */
+  28               	/* stack size = 2 */
+  29               	.L__stack_usage = 2
+  30 0004 EC01      		movw r28,r24
+ 121:main.c        ****     // Check if the scanned UID matches one of the predefined valid UIDs
+ 122:main.c        ****     if (memcmp(serial, validUID1, 4) == 0 || memcmp(serial, validUID2, 4) == 0) {
+  31               		.loc 1 122 0
+  32 0006 44E0      		ldi r20,lo8(4)
+  33 0008 50E0      		ldi r21,0
+  34 000a 60E0      		ldi r22,lo8(validUID1)
+  35 000c 70E0      		ldi r23,hi8(validUID1)
+  36 000e 0E94 0000 		call memcmp
+  37               	.LVL1:
+  38 0012 892B      		or r24,r25
+  39 0014 01F0      		breq .L4
+  40               	.LVL2:
+  41               	.LBB22:
+  42               	.LBB23:
+  43 0016 44E0      		ldi r20,lo8(4)
+  44 0018 50E0      		ldi r21,0
+  45 001a 60E0      		ldi r22,lo8(validUID2)
+  46 001c 70E0      		ldi r23,hi8(validUID2)
+  47 001e CE01      		movw r24,r28
+  48 0020 0E94 0000 		call memcmp
+  49               	.LVL3:
+  50               	.LBE23:
+  51               	.LBE22:
+ 123:main.c        ****         return 1;  // UID is valid
+  52               		.loc 1 123 0
+  53 0024 21E0      		ldi r18,lo8(1)
+  54 0026 892B      		or r24,r25
+  55 0028 01F0      		breq .L2
+  56 002a 20E0      		ldi r18,0
+  57 002c 00C0      		rjmp .L2
+  58               	.LVL4:
+  59               	.L4:
+  60 002e 21E0      		ldi r18,lo8(1)
+  61               	.L2:
+ 124:main.c        ****     }
+ 125:main.c        ****     return 0;  // UID is invalid
+ 126:main.c        **** }
+  62               		.loc 1 126 0
+  63 0030 822F      		mov r24,r18
+  64               	/* epilogue start */
+  65 0032 DF91      		pop r29
+  66 0034 CF91      		pop r28
+  67               	.LVL5:
+  68 0036 0895      		ret
+  69               		.cfi_endproc
+  70               	.LFE7:
+  72               	.global	initSPI
+  74               	initSPI:
+  75               	.LFB8:
+ 127:main.c        **** 
+ 128:main.c        **** 
+ 129:main.c        **** void initSPI(void) {
+  76               		.loc 1 129 0
+  77               		.cfi_startproc
+  78               	/* prologue: function */
+  79               	/* frame size = 0 */
+  80               	/* stack size = 0 */
+  81               	.L__stack_usage = 0
+ 130:main.c        ****     DDRB = (1<<PB3) | (1<<PB5) | (1<<PB2);
+  82               		.loc 1 130 0
+  83 0038 8CE2      		ldi r24,lo8(44)
+  84 003a 84B9      		out 0x4,r24
+ 131:main.c        ****     SPCR = (1<<SPE) | (1<<MSTR) | (1<<SPR0);
+  85               		.loc 1 131 0
+  86 003c 81E5      		ldi r24,lo8(81)
+  87 003e 8CBD      		out 0x2c,r24
+  88 0040 0895      		ret
+  89               		.cfi_endproc
+  90               	.LFE8:
+  92               	.global	SPI_send
+  94               	SPI_send:
+  95               	.LFB9:
+ 132:main.c        **** }
+ 133:main.c        **** 
+ 134:main.c        **** void SPI_send(char data) {
+  96               		.loc 1 134 0
+  97               		.cfi_startproc
+  98               	.LVL6:
+  99               	/* prologue: function */
+ 100               	/* frame size = 0 */
+ 101               	/* stack size = 0 */
+ 102               	.L__stack_usage = 0
+ 135:main.c        ****     SPDR = data;
+ 103               		.loc 1 135 0
+ 104 0042 8EBD      		out 0x2e,r24
+ 105               	.L11:
+ 136:main.c        ****     while(!(SPSR & (1<<SPIF)));
+ 106               		.loc 1 136 0 discriminator 1
+ 107 0044 0DB4      		in __tmp_reg__,0x2d
+ 108 0046 07FE      		sbrs __tmp_reg__,7
+ 109 0048 00C0      		rjmp .L11
+ 110               	/* epilogue start */
+ 137:main.c        **** }
+ 111               		.loc 1 137 0
+ 112 004a 0895      		ret
+ 113               		.cfi_endproc
+ 114               	.LFE9:
+ 116               	.global	SPI_receive
+ 118               	SPI_receive:
+ 119               	.LFB10:
+ 138:main.c        **** 
+ 139:main.c        **** char SPI_receive(void) {
+ 120               		.loc 1 139 0
+ 121               		.cfi_startproc
+ 122               	/* prologue: function */
+ 123               	/* frame size = 0 */
+ 124               	/* stack size = 0 */
+ 125               	.L__stack_usage = 0
+ 140:main.c        ****     SPI_send(0x00);
+ 126               		.loc 1 140 0
+ 127 004c 80E0      		ldi r24,0
+ 128 004e 0E94 0000 		call SPI_send
+ 129               	.LVL7:
+ 130               	.L14:
+ 141:main.c        ****     while(!(SPSR & (1<<SPIF)));
+ 131               		.loc 1 141 0 discriminator 1
+ 132 0052 0DB4      		in __tmp_reg__,0x2d
+ 133 0054 07FE      		sbrs __tmp_reg__,7
+ 134 0056 00C0      		rjmp .L14
+ 142:main.c        ****     return SPDR;
+ 135               		.loc 1 142 0
+ 136 0058 8EB5      		in r24,0x2e
+ 143:main.c        **** }
+ 137               		.loc 1 143 0
+ 138 005a 0895      		ret
+ 139               		.cfi_endproc
+ 140               	.LFE10:
+ 142               	.global	MFRC522_write
+ 144               	MFRC522_write:
+ 145               	.LFB13:
+ 144:main.c        **** 
+ 145:main.c        **** void MFRC522_init(void) {
+ 146:main.c        ****     MFRC522_reset();
+ 147:main.c        ****     MFRC522_write(TModeReg, 0x8D);
+ 148:main.c        ****     MFRC522_write(TPrescalerReg, 0x3E);
+ 149:main.c        ****     MFRC522_write(TReloadRegL, 30);
+ 150:main.c        ****     MFRC522_write(TReloadRegH, 0);
+ 151:main.c        ****     MFRC522_write(TxASKReg, 0x40);
+ 152:main.c        ****     MFRC522_write(ModeReg, 0x3D);
+ 153:main.c        ****     MFRC522_antennaOn();
+ 154:main.c        **** }
+ 155:main.c        **** 
+ 156:main.c        **** void MFRC522_reset(void) {
+ 157:main.c        ****     MFRC522_write(CommandReg, PCD_RESETPHASE);
+ 158:main.c        **** }
+ 159:main.c        **** 
+ 160:main.c        **** void MFRC522_write(uint8_t addr, uint8_t val) {
+ 146               		.loc 1 160 0
+ 147               		.cfi_startproc
+ 148               	.LVL8:
+ 149 005c CF93      		push r28
+ 150               	.LCFI2:
+ 151               		.cfi_def_cfa_offset 3
+ 152               		.cfi_offset 28, -2
+ 153               	/* prologue: function */
+ 154               	/* frame size = 0 */
+ 155               	/* stack size = 1 */
+ 156               	.L__stack_usage = 1
+ 157 005e C62F      		mov r28,r22
+ 161:main.c        ****     PORTB &= ~(1<<PB2);
+ 158               		.loc 1 161 0
+ 159 0060 2A98      		cbi 0x5,2
+ 162:main.c        ****     SPI_send((addr<<1)&0x7E);
+ 160               		.loc 1 162 0
+ 161 0062 880F      		lsl r24
+ 162               	.LVL9:
+ 163 0064 8E77      		andi r24,lo8(126)
+ 164 0066 0E94 0000 		call SPI_send
+ 165               	.LVL10:
+ 163:main.c        ****     SPI_send(val);
+ 166               		.loc 1 163 0
+ 167 006a 8C2F      		mov r24,r28
+ 168 006c 0E94 0000 		call SPI_send
+ 169               	.LVL11:
+ 164:main.c        ****     PORTB |= (1<<PB2);
+ 170               		.loc 1 164 0
+ 171 0070 2A9A      		sbi 0x5,2
+ 172               	/* epilogue start */
+ 165:main.c        **** }
+ 173               		.loc 1 165 0
+ 174 0072 CF91      		pop r28
+ 175               	.LVL12:
+ 176 0074 0895      		ret
+ 177               		.cfi_endproc
+ 178               	.LFE13:
+ 180               	.global	MFRC522_reset
+ 182               	MFRC522_reset:
+ 183               	.LFB12:
+ 156:main.c        ****     MFRC522_write(CommandReg, PCD_RESETPHASE);
+ 184               		.loc 1 156 0
+ 185               		.cfi_startproc
+ 186               	/* prologue: function */
+ 187               	/* frame size = 0 */
+ 188               	/* stack size = 0 */
+ 189               	.L__stack_usage = 0
+ 157:main.c        **** }
+ 190               		.loc 1 157 0
+ 191 0076 6FE0      		ldi r22,lo8(15)
+ 192 0078 81E0      		ldi r24,lo8(1)
+ 193 007a 0C94 0000 		jmp MFRC522_write
+ 194               	.LVL13:
+ 195               		.cfi_endproc
+ 196               	.LFE12:
+ 198               	.global	MFRC522_read
+ 200               	MFRC522_read:
+ 201               	.LFB14:
+ 166:main.c        **** 
+ 167:main.c        **** uint8_t MFRC522_read(uint8_t addr) {
+ 202               		.loc 1 167 0
+ 203               		.cfi_startproc
+ 204               	.LVL14:
+ 205               	/* prologue: function */
+ 206               	/* frame size = 0 */
+ 207               	/* stack size = 0 */
+ 208               	.L__stack_usage = 0
+ 168:main.c        ****     uint8_t val;
+ 169:main.c        ****     PORTB &= ~(1<<PB2);
+ 209               		.loc 1 169 0
+ 210 007e 2A98      		cbi 0x5,2
+ 170:main.c        ****     SPI_send(((addr<<1)&0x7E) | 0x80);
+ 211               		.loc 1 170 0
+ 212 0080 880F      		lsl r24
+ 213               	.LVL15:
+ 214 0082 8E77      		andi r24,lo8(126)
+ 215 0084 8068      		ori r24,lo8(-128)
+ 216 0086 0E94 0000 		call SPI_send
+ 217               	.LVL16:
+ 171:main.c        ****     val = SPI_receive();
+ 218               		.loc 1 171 0
+ 219 008a 0E94 0000 		call SPI_receive
+ 220               	.LVL17:
+ 172:main.c        ****     PORTB |= (1<<PB2);
+ 221               		.loc 1 172 0
+ 222 008e 2A9A      		sbi 0x5,2
+ 173:main.c        ****     return val;
+ 174:main.c        **** }
+ 223               		.loc 1 174 0
+ 224 0090 0895      		ret
+ 225               		.cfi_endproc
+ 226               	.LFE14:
+ 228               	.global	MFRC522_setBitMask
+ 230               	MFRC522_setBitMask:
+ 231               	.LFB15:
+ 175:main.c        **** 
+ 176:main.c        **** void MFRC522_setBitMask(uint8_t reg, uint8_t mask) {
+ 232               		.loc 1 176 0
+ 233               		.cfi_startproc
+ 234               	.LVL18:
+ 235 0092 CF93      		push r28
+ 236               	.LCFI3:
+ 237               		.cfi_def_cfa_offset 3
+ 238               		.cfi_offset 28, -2
+ 239 0094 DF93      		push r29
+ 240               	.LCFI4:
+ 241               		.cfi_def_cfa_offset 4
+ 242               		.cfi_offset 29, -3
+ 243               	/* prologue: function */
+ 244               	/* frame size = 0 */
+ 245               	/* stack size = 2 */
+ 246               	.L__stack_usage = 2
+ 247 0096 D82F      		mov r29,r24
+ 248 0098 C62F      		mov r28,r22
+ 177:main.c        ****     uint8_t tmp = MFRC522_read(reg);
+ 249               		.loc 1 177 0
+ 250 009a 0E94 0000 		call MFRC522_read
+ 251               	.LVL19:
+ 178:main.c        ****     MFRC522_write(reg, tmp | mask);
+ 252               		.loc 1 178 0
+ 253 009e 682F      		mov r22,r24
+ 254 00a0 6C2B      		or r22,r28
+ 255 00a2 8D2F      		mov r24,r29
+ 256               	.LVL20:
+ 257               	/* epilogue start */
+ 179:main.c        **** }
+ 258               		.loc 1 179 0
+ 259 00a4 DF91      		pop r29
+ 260               	.LVL21:
+ 261 00a6 CF91      		pop r28
+ 262               	.LVL22:
+ 178:main.c        ****     MFRC522_write(reg, tmp | mask);
+ 263               		.loc 1 178 0
+ 264 00a8 0C94 0000 		jmp MFRC522_write
+ 265               	.LVL23:
+ 266               		.cfi_endproc
+ 267               	.LFE15:
+ 269               	.global	MFRC522_clearBitMask
+ 271               	MFRC522_clearBitMask:
+ 272               	.LFB16:
+ 180:main.c        **** 
+ 181:main.c        **** void MFRC522_clearBitMask(uint8_t reg, uint8_t mask) {
+ 273               		.loc 1 181 0
+ 274               		.cfi_startproc
+ 275               	.LVL24:
+ 276 00ac CF93      		push r28
+ 277               	.LCFI5:
+ 278               		.cfi_def_cfa_offset 3
+ 279               		.cfi_offset 28, -2
+ 280 00ae DF93      		push r29
+ 281               	.LCFI6:
+ 282               		.cfi_def_cfa_offset 4
+ 283               		.cfi_offset 29, -3
+ 284               	/* prologue: function */
+ 285               	/* frame size = 0 */
+ 286               	/* stack size = 2 */
+ 287               	.L__stack_usage = 2
+ 288 00b0 D82F      		mov r29,r24
+ 289 00b2 C62F      		mov r28,r22
+ 182:main.c        ****     uint8_t tmp = MFRC522_read(reg);
+ 290               		.loc 1 182 0
+ 291 00b4 0E94 0000 		call MFRC522_read
+ 292               	.LVL25:
+ 183:main.c        ****     MFRC522_write(reg, tmp & (~mask));
+ 293               		.loc 1 183 0
+ 294 00b8 C095      		com r28
+ 295               	.LVL26:
+ 296 00ba 6C2F      		mov r22,r28
+ 297 00bc 6823      		and r22,r24
+ 298 00be 8D2F      		mov r24,r29
+ 299               	.LVL27:
+ 300               	/* epilogue start */
+ 184:main.c        **** }
+ 301               		.loc 1 184 0
+ 302 00c0 DF91      		pop r29
+ 303               	.LVL28:
+ 304 00c2 CF91      		pop r28
+ 305               	.LVL29:
+ 183:main.c        ****     MFRC522_write(reg, tmp & (~mask));
+ 306               		.loc 1 183 0
+ 307 00c4 0C94 0000 		jmp MFRC522_write
+ 308               	.LVL30:
+ 309               		.cfi_endproc
+ 310               	.LFE16:
+ 312               	.global	MFRC522_antennaOn
+ 314               	MFRC522_antennaOn:
+ 315               	.LFB17:
+ 185:main.c        **** 
+ 186:main.c        **** void MFRC522_antennaOn(void) {
+ 316               		.loc 1 186 0
+ 317               		.cfi_startproc
+ 318               	/* prologue: function */
+ 319               	/* frame size = 0 */
+ 320               	/* stack size = 0 */
+ 321               	.L__stack_usage = 0
+ 187:main.c        ****     uint8_t temp = MFRC522_read(TxControlReg);
+ 322               		.loc 1 187 0
+ 323 00c8 84E1      		ldi r24,lo8(20)
+ 324 00ca 0E94 0000 		call MFRC522_read
+ 325               	.LVL31:
+ 188:main.c        ****     if (!(temp & 0x03)) {
+ 326               		.loc 1 188 0
+ 327 00ce 8370      		andi r24,lo8(3)
+ 328               	.LVL32:
+ 329 00d0 01F4      		brne .L21
+ 330               	.LBB26:
+ 331               	.LBB27:
+ 189:main.c        ****         MFRC522_setBitMask(TxControlReg, 0x03);
+ 332               		.loc 1 189 0
+ 333 00d2 63E0      		ldi r22,lo8(3)
+ 334 00d4 84E1      		ldi r24,lo8(20)
+ 335 00d6 0C94 0000 		jmp MFRC522_setBitMask
+ 336               	.LVL33:
+ 337               	.L21:
+ 338 00da 0895      		ret
+ 339               	.LBE27:
+ 340               	.LBE26:
+ 341               		.cfi_endproc
+ 342               	.LFE17:
+ 344               	.global	MFRC522_init
+ 346               	MFRC522_init:
+ 347               	.LFB11:
+ 145:main.c        ****     MFRC522_reset();
+ 348               		.loc 1 145 0
+ 349               		.cfi_startproc
+ 350               	/* prologue: function */
+ 351               	/* frame size = 0 */
+ 352               	/* stack size = 0 */
+ 353               	.L__stack_usage = 0
+ 146:main.c        ****     MFRC522_write(TModeReg, 0x8D);
+ 354               		.loc 1 146 0
+ 355 00dc 0E94 0000 		call MFRC522_reset
+ 356               	.LVL34:
+ 147:main.c        ****     MFRC522_write(TPrescalerReg, 0x3E);
+ 357               		.loc 1 147 0
+ 358 00e0 6DE8      		ldi r22,lo8(-115)
+ 359 00e2 8AE2      		ldi r24,lo8(42)
+ 360 00e4 0E94 0000 		call MFRC522_write
+ 361               	.LVL35:
+ 148:main.c        ****     MFRC522_write(TReloadRegL, 30);
+ 362               		.loc 1 148 0
+ 363 00e8 6EE3      		ldi r22,lo8(62)
+ 364 00ea 8BE2      		ldi r24,lo8(43)
+ 365 00ec 0E94 0000 		call MFRC522_write
+ 366               	.LVL36:
+ 149:main.c        ****     MFRC522_write(TReloadRegH, 0);
+ 367               		.loc 1 149 0
+ 368 00f0 6EE1      		ldi r22,lo8(30)
+ 369 00f2 8DE2      		ldi r24,lo8(45)
+ 370 00f4 0E94 0000 		call MFRC522_write
+ 371               	.LVL37:
+ 150:main.c        ****     MFRC522_write(TxASKReg, 0x40);
+ 372               		.loc 1 150 0
+ 373 00f8 60E0      		ldi r22,0
+ 374 00fa 8CE2      		ldi r24,lo8(44)
+ 375 00fc 0E94 0000 		call MFRC522_write
+ 376               	.LVL38:
+ 151:main.c        ****     MFRC522_write(ModeReg, 0x3D);
+ 377               		.loc 1 151 0
+ 378 0100 60E4      		ldi r22,lo8(64)
+ 379 0102 85E1      		ldi r24,lo8(21)
+ 380 0104 0E94 0000 		call MFRC522_write
+ 381               	.LVL39:
+ 152:main.c        ****     MFRC522_antennaOn();
+ 382               		.loc 1 152 0
+ 383 0108 6DE3      		ldi r22,lo8(61)
+ 384 010a 81E1      		ldi r24,lo8(17)
+ 385 010c 0E94 0000 		call MFRC522_write
+ 386               	.LVL40:
+ 153:main.c        **** }
+ 387               		.loc 1 153 0
+ 388 0110 0C94 0000 		jmp MFRC522_antennaOn
+ 389               	.LVL41:
+ 390               		.cfi_endproc
+ 391               	.LFE11:
+ 393               	.global	MFRC522_toCard
+ 395               	MFRC522_toCard:
+ 396               	.LFB19:
+ 190:main.c        ****     }
+ 191:main.c        **** }
+ 192:main.c        **** 
+ 193:main.c        **** uint8_t MFRC522_request(uint8_t reqMode, uint8_t *TagType) {
+ 194:main.c        ****     uint8_t status;
+ 195:main.c        ****     uint8_t backBits;
+ 196:main.c        **** 
+ 197:main.c        ****     MFRC522_write(BitFramingReg, 0x07);
+ 198:main.c        ****     TagType[0] = reqMode;
+ 199:main.c        ****     status = MFRC522_toCard(PCD_TRANSCEIVE, TagType, 1, TagType, &backBits);
+ 200:main.c        **** 
+ 201:main.c        ****     if ((status != MI_OK) || (backBits != 0x10)) {
+ 202:main.c        ****         status = MI_ERR;
+ 203:main.c        ****     }
+ 204:main.c        **** 
+ 205:main.c        ****     return status;
+ 206:main.c        **** }
+ 207:main.c        **** 
+ 208:main.c        **** uint8_t MFRC522_toCard(uint8_t command, uint8_t *sendData, uint8_t sendLen, uint8_t *backData, uint
+ 397               		.loc 1 208 0
+ 398               		.cfi_startproc
+ 399               	.LVL42:
+ 400 0114 8F92      		push r8
+ 401               	.LCFI7:
+ 402               		.cfi_def_cfa_offset 3
+ 403               		.cfi_offset 8, -2
+ 404 0116 9F92      		push r9
+ 405               	.LCFI8:
+ 406               		.cfi_def_cfa_offset 4
+ 407               		.cfi_offset 9, -3
+ 408 0118 AF92      		push r10
+ 409               	.LCFI9:
+ 410               		.cfi_def_cfa_offset 5
+ 411               		.cfi_offset 10, -4
+ 412 011a BF92      		push r11
+ 413               	.LCFI10:
+ 414               		.cfi_def_cfa_offset 6
+ 415               		.cfi_offset 11, -5
+ 416 011c CF92      		push r12
+ 417               	.LCFI11:
+ 418               		.cfi_def_cfa_offset 7
+ 419               		.cfi_offset 12, -6
+ 420 011e DF92      		push r13
+ 421               	.LCFI12:
+ 422               		.cfi_def_cfa_offset 8
+ 423               		.cfi_offset 13, -7
+ 424 0120 EF92      		push r14
+ 425               	.LCFI13:
+ 426               		.cfi_def_cfa_offset 9
+ 427               		.cfi_offset 14, -8
+ 428 0122 FF92      		push r15
+ 429               	.LCFI14:
+ 430               		.cfi_def_cfa_offset 10
+ 431               		.cfi_offset 15, -9
+ 432 0124 0F93      		push r16
+ 433               	.LCFI15:
+ 434               		.cfi_def_cfa_offset 11
+ 435               		.cfi_offset 16, -10
+ 436 0126 1F93      		push r17
+ 437               	.LCFI16:
+ 438               		.cfi_def_cfa_offset 12
+ 439               		.cfi_offset 17, -11
+ 440 0128 CF93      		push r28
+ 441               	.LCFI17:
+ 442               		.cfi_def_cfa_offset 13
+ 443               		.cfi_offset 28, -12
+ 444 012a DF93      		push r29
+ 445               	.LCFI18:
+ 446               		.cfi_def_cfa_offset 14
+ 447               		.cfi_offset 29, -13
+ 448               	/* prologue: function */
+ 449               	/* frame size = 0 */
+ 450               	/* stack size = 12 */
+ 451               	.L__stack_usage = 12
+ 452 012c B82E      		mov r11,r24
+ 453 012e A62E      		mov r10,r22
+ 454 0130 872E      		mov r8,r23
+ 455 0132 942E      		mov r9,r20
+ 456 0134 D22E      		mov r13,r18
+ 457 0136 C32E      		mov r12,r19
+ 458               	.LVL43:
+ 209:main.c        ****     uint8_t status = MI_ERR;
+ 210:main.c        ****     uint8_t irqEn = 0x00;
+ 211:main.c        ****     uint8_t waitIRq = 0x00;
+ 212:main.c        ****     uint8_t lastBits;
+ 213:main.c        ****     uint8_t n;
+ 214:main.c        ****     uint8_t i;
+ 215:main.c        **** 
+ 216:main.c        ****     switch (command) {
+ 459               		.loc 1 216 0
+ 460 0138 8CE0      		ldi r24,lo8(12)
+ 461               	.LVL44:
+ 462 013a B816      		cp r11,r24
+ 463 013c 01F0      		breq .L26
+ 464 013e 9EE0      		ldi r25,lo8(14)
+ 465 0140 B916      		cp r11,r25
+ 466 0142 01F0      		breq .L41
+ 211:main.c        ****     uint8_t lastBits;
+ 467               		.loc 1 211 0
+ 468 0144 D0E0      		ldi r29,0
+ 210:main.c        ****     uint8_t waitIRq = 0x00;
+ 469               		.loc 1 210 0
+ 470 0146 C0E0      		ldi r28,0
+ 471 0148 00C0      		rjmp .L27
+ 472               	.L26:
+ 473               	.LVL45:
+ 217:main.c        ****         case PCD_AUTHENT:
+ 218:main.c        ****             irqEn = 0x12;
+ 219:main.c        ****             waitIRq = 0x10;
+ 220:main.c        ****             break;
+ 221:main.c        ****         case PCD_TRANSCEIVE:
+ 222:main.c        ****             irqEn = 0x77;
+ 223:main.c        ****             waitIRq = 0x30;
+ 474               		.loc 1 223 0
+ 475 014a D0E3      		ldi r29,lo8(48)
+ 222:main.c        ****             waitIRq = 0x30;
+ 476               		.loc 1 222 0
+ 477 014c C7E7      		ldi r28,lo8(119)
+ 224:main.c        ****             break;
+ 478               		.loc 1 224 0
+ 479 014e 00C0      		rjmp .L27
+ 480               	.LVL46:
+ 481               	.L41:
+ 219:main.c        ****             break;
+ 482               		.loc 1 219 0
+ 483 0150 D0E1      		ldi r29,lo8(16)
+ 218:main.c        ****             waitIRq = 0x10;
+ 484               		.loc 1 218 0
+ 485 0152 C2E1      		ldi r28,lo8(18)
+ 486               	.LVL47:
+ 487               	.L27:
+ 225:main.c        ****         default:
+ 226:main.c        ****             break;
+ 227:main.c        ****     }
+ 228:main.c        **** 
+ 229:main.c        ****     MFRC522_write(CommIEnReg, irqEn | 0x80);
+ 488               		.loc 1 229 0
+ 489 0154 6C2F      		mov r22,r28
+ 490               	.LVL48:
+ 491 0156 6068      		ori r22,lo8(-128)
+ 492 0158 82E0      		ldi r24,lo8(2)
+ 493 015a 0E94 0000 		call MFRC522_write
+ 494               	.LVL49:
+ 230:main.c        ****     MFRC522_clearBitMask(CommIrqReg, 0x80);
+ 495               		.loc 1 230 0
+ 496 015e 60E8      		ldi r22,lo8(-128)
+ 497 0160 84E0      		ldi r24,lo8(4)
+ 498 0162 0E94 0000 		call MFRC522_clearBitMask
+ 499               	.LVL50:
+ 231:main.c        ****     MFRC522_setBitMask(FIFOLevelReg, 0x80);
+ 500               		.loc 1 231 0
+ 501 0166 60E8      		ldi r22,lo8(-128)
+ 502 0168 8AE0      		ldi r24,lo8(10)
+ 503 016a 0E94 0000 		call MFRC522_setBitMask
+ 504               	.LVL51:
+ 232:main.c        **** 
+ 233:main.c        ****     MFRC522_write(CommandReg, PCD_IDLE);
+ 505               		.loc 1 233 0
+ 506 016e 60E0      		ldi r22,0
+ 507 0170 81E0      		ldi r24,lo8(1)
+ 508 0172 0E94 0000 		call MFRC522_write
+ 509               	.LVL52:
+ 510 0176 EA2C      		mov r14,r10
+ 511 0178 F82C      		mov r15,r8
+ 512 017a F701      		movw r30,r14
+ 513 017c E90D      		add r30,r9
+ 514 017e F11D      		adc r31,__zero_reg__
+ 515 0180 4F01      		movw r8,r30
+ 516               	.LVL53:
+ 517               	.L28:
+ 234:main.c        **** 
+ 235:main.c        ****     for (i = 0; i < sendLen; i++) {
+ 518               		.loc 1 235 0 discriminator 1
+ 519 0182 E814      		cp r14,r8
+ 520 0184 F904      		cpc r15,r9
+ 521 0186 01F0      		breq .L51
+ 236:main.c        ****         MFRC522_write(FIFODataReg, sendData[i]);
+ 522               		.loc 1 236 0 discriminator 3
+ 523 0188 F701      		movw r30,r14
+ 524 018a 6191      		ld r22,Z+
+ 525 018c 7F01      		movw r14,r30
+ 526               	.LVL54:
+ 527 018e 89E0      		ldi r24,lo8(9)
+ 528 0190 0E94 0000 		call MFRC522_write
+ 529               	.LVL55:
+ 530 0194 00C0      		rjmp .L28
+ 531               	.L51:
+ 237:main.c        ****     }
+ 238:main.c        **** 
+ 239:main.c        ****     MFRC522_write(CommandReg, command);
+ 532               		.loc 1 239 0
+ 533 0196 6B2D      		mov r22,r11
+ 534 0198 81E0      		ldi r24,lo8(1)
+ 535 019a 0E94 0000 		call MFRC522_write
+ 536               	.LVL56:
+ 240:main.c        ****     if (command == PCD_TRANSCEIVE) {
+ 537               		.loc 1 240 0
+ 538 019e FCE0      		ldi r31,lo8(12)
+ 539 01a0 BF12      		cpse r11,r31
+ 540 01a2 00C0      		rjmp .L30
+ 241:main.c        ****         MFRC522_setBitMask(BitFramingReg, 0x80);
+ 541               		.loc 1 241 0
+ 542 01a4 60E8      		ldi r22,lo8(-128)
+ 543 01a6 8DE0      		ldi r24,lo8(13)
+ 544 01a8 0E94 0000 		call MFRC522_setBitMask
+ 545               	.LVL57:
+ 546               	.L30:
+ 210:main.c        ****     uint8_t waitIRq = 0x00;
+ 547               		.loc 1 210 0 discriminator 3
+ 548 01ac 80ED      		ldi r24,lo8(-48)
+ 549 01ae E82E      		mov r14,r24
+ 550               	.LVL58:
+ 242:main.c        ****     }
+ 243:main.c        **** 
+ 244:main.c        ****     i = 2000;
+ 245:main.c        ****     do {
+ 246:main.c        ****         n = MFRC522_read(CommIrqReg);
+ 247:main.c        ****         i--;
+ 248:main.c        ****     } while ((i != 0) && !(n & 0x01) && !(n & waitIRq));
+ 551               		.loc 1 248 0 discriminator 3
+ 552 01b0 D160      		ori r29,lo8(1)
+ 553               	.LVL59:
+ 554 01b2 FD2E      		mov r15,r29
+ 555               	.L32:
+ 556               	.LVL60:
+ 246:main.c        ****         i--;
+ 557               		.loc 1 246 0 discriminator 3
+ 558 01b4 84E0      		ldi r24,lo8(4)
+ 559 01b6 0E94 0000 		call MFRC522_read
+ 560               	.LVL61:
+ 561 01ba D82F      		mov r29,r24
+ 562               	.LVL62:
+ 247:main.c        ****     } while ((i != 0) && !(n & 0x01) && !(n & waitIRq));
+ 563               		.loc 1 247 0 discriminator 3
+ 564 01bc EA94      		dec r14
+ 565               	.LVL63:
+ 566               		.loc 1 248 0 discriminator 3
+ 567 01be EE20      		tst r14
+ 568 01c0 01F0      		breq .L31
+ 569               		.loc 1 248 0 is_stmt 0 discriminator 1
+ 570 01c2 8F2D      		mov r24,r15
+ 571               	.LVL64:
+ 572 01c4 8D23      		and r24,r29
+ 573 01c6 01F0      		breq .L32
+ 574               	.L31:
+ 249:main.c        **** 
+ 250:main.c        ****     MFRC522_clearBitMask(BitFramingReg, 0x80);
+ 575               		.loc 1 250 0 is_stmt 1
+ 576 01c8 60E8      		ldi r22,lo8(-128)
+ 577 01ca 8DE0      		ldi r24,lo8(13)
+ 578 01cc 0E94 0000 		call MFRC522_clearBitMask
+ 579               	.LVL65:
+ 251:main.c        **** 
+ 252:main.c        ****     if (i != 0) {
+ 580               		.loc 1 252 0
+ 581 01d0 E110      		cpse r14,__zero_reg__
+ 582 01d2 00C0      		rjmp .L33
+ 583               	.L35:
+ 209:main.c        ****     uint8_t irqEn = 0x00;
+ 584               		.loc 1 209 0
+ 585 01d4 D2E0      		ldi r29,lo8(2)
+ 586               	.LVL66:
+ 587 01d6 00C0      		rjmp .L34
+ 588               	.LVL67:
+ 589               	.L33:
+ 253:main.c        ****         if (!(MFRC522_read(ErrorReg) & 0x1B)) {
+ 590               		.loc 1 253 0
+ 591 01d8 86E0      		ldi r24,lo8(6)
+ 592 01da 0E94 0000 		call MFRC522_read
+ 593               	.LVL68:
+ 594 01de 8B71      		andi r24,lo8(27)
+ 595 01e0 01F4      		brne .L35
+ 596               	.LVL69:
+ 597 01e2 C170      		andi r28,lo8(1)
+ 598               	.LVL70:
+ 599 01e4 DC23      		and r29,r28
+ 600               	.LVL71:
+ 254:main.c        ****             status = MI_OK;
+ 255:main.c        ****             if (n & irqEn & 0x01) {
+ 256:main.c        ****                 status = MI_NOTAGERR;
+ 257:main.c        ****             }
+ 258:main.c        **** 
+ 259:main.c        ****             if (command == PCD_TRANSCEIVE) {
+ 601               		.loc 1 259 0
+ 602 01e6 8CE0      		ldi r24,lo8(12)
+ 603 01e8 B812      		cpse r11,r24
+ 604 01ea 00C0      		rjmp .L34
+ 260:main.c        ****                 n = MFRC522_read(FIFOLevelReg);
+ 605               		.loc 1 260 0
+ 606 01ec 8AE0      		ldi r24,lo8(10)
+ 607 01ee 0E94 0000 		call MFRC522_read
+ 608               	.LVL72:
+ 609 01f2 C82F      		mov r28,r24
+ 610               	.LVL73:
+ 261:main.c        ****                 lastBits = MFRC522_read(ControlReg) & 0x07;
+ 611               		.loc 1 261 0
+ 612 01f4 8CE0      		ldi r24,lo8(12)
+ 613               	.LVL74:
+ 614 01f6 0E94 0000 		call MFRC522_read
+ 615               	.LVL75:
+ 616 01fa 8770      		andi r24,lo8(7)
+ 617               	.LVL76:
+ 262:main.c        ****                 if (lastBits) {
+ 618               		.loc 1 262 0
+ 619 01fc 01F0      		breq .L36
+ 263:main.c        ****                     *backLen = (n - 1) * 8 + lastBits;
+ 620               		.loc 1 263 0
+ 621 01fe 98E0      		ldi r25,lo8(8)
+ 622 0200 C99F      		mul r28,r25
+ 623 0202 800D      		add r24,r0
+ 624 0204 1124      		clr __zero_reg__
+ 625               	.LVL77:
+ 626 0206 8850      		subi r24,lo8(-(-8))
+ 627 0208 00C0      		rjmp .L50
+ 628               	.LVL78:
+ 629               	.L36:
+ 264:main.c        ****                 } else {
+ 265:main.c        ****                     *backLen = n * 8;
+ 630               		.loc 1 265 0
+ 631 020a 8C2F      		mov r24,r28
+ 632               	.LVL79:
+ 633 020c 880F      		lsl r24
+ 634 020e 880F      		lsl r24
+ 635 0210 880F      		lsl r24
+ 636               	.L50:
+ 637 0212 F801      		movw r30,r16
+ 638 0214 8083      		st Z,r24
+ 266:main.c        ****                 }
+ 267:main.c        **** 
+ 268:main.c        ****                 if (n == 0) {
+ 639               		.loc 1 268 0
+ 640 0216 CC23      		tst r28
+ 641 0218 01F0      		breq .L42
+ 269:main.c        ****                     n = 1;
+ 270:main.c        ****                 }
+ 271:main.c        ****                 if (n > MAX_LEN) {
+ 642               		.loc 1 271 0
+ 643 021a C131      		cpi r28,lo8(17)
+ 644 021c 00F0      		brlo .L39
+ 272:main.c        ****                     n = MAX_LEN;
+ 645               		.loc 1 272 0
+ 646 021e C0E1      		ldi r28,lo8(16)
+ 647               	.LVL80:
+ 648 0220 00C0      		rjmp .L39
+ 649               	.LVL81:
+ 650               	.L42:
+ 269:main.c        ****                     n = 1;
+ 651               		.loc 1 269 0
+ 652 0222 C1E0      		ldi r28,lo8(1)
+ 653               	.LVL82:
+ 654               	.L39:
+ 655 0224 FD2C      		mov r15,r13
+ 656               		.loc 1 272 0
+ 657 0226 0D2D      		mov r16,r13
+ 658               	.LVL83:
+ 659 0228 1C2D      		mov r17,r12
+ 660               	.LVL84:
+ 661               	.L40:
+ 273:main.c        ****                 }
+ 274:main.c        **** 
+ 275:main.c        ****                 for (i = 0; i < n; i++) {
+ 276:main.c        ****                     backData[i] = MFRC522_read(FIFODataReg);
+ 662               		.loc 1 276 0 discriminator 3
+ 663 022a 89E0      		ldi r24,lo8(9)
+ 664 022c 0E94 0000 		call MFRC522_read
+ 665               	.LVL85:
+ 666 0230 F801      		movw r30,r16
+ 667 0232 8193      		st Z+,r24
+ 668 0234 8F01      		movw r16,r30
+ 669               	.LVL86:
+ 275:main.c        ****                     backData[i] = MFRC522_read(FIFODataReg);
+ 670               		.loc 1 275 0 discriminator 3
+ 671 0236 8E2F      		mov r24,r30
+ 672 0238 8F19      		sub r24,r15
+ 673 023a 8C17      		cp r24,r28
+ 674 023c 00F0      		brlo .L40
+ 675               	.LVL87:
+ 676               	.L34:
+ 277:main.c        ****                 }
+ 278:main.c        ****             }
+ 279:main.c        ****         } else {
+ 280:main.c        ****             status = MI_ERR;
+ 281:main.c        ****         }
+ 282:main.c        ****     }
+ 283:main.c        **** 
+ 284:main.c        ****     return status;
+ 285:main.c        **** }
+ 677               		.loc 1 285 0
+ 678 023e 8D2F      		mov r24,r29
+ 679               	/* epilogue start */
+ 680 0240 DF91      		pop r29
+ 681               	.LVL88:
+ 682 0242 CF91      		pop r28
+ 683 0244 1F91      		pop r17
+ 684 0246 0F91      		pop r16
+ 685 0248 FF90      		pop r15
+ 686 024a EF90      		pop r14
+ 687 024c DF90      		pop r13
+ 688 024e CF90      		pop r12
+ 689 0250 BF90      		pop r11
+ 690               	.LVL89:
+ 691 0252 AF90      		pop r10
+ 692 0254 9F90      		pop r9
+ 693               	.LVL90:
+ 694 0256 8F90      		pop r8
+ 695 0258 0895      		ret
+ 696               		.cfi_endproc
+ 697               	.LFE19:
+ 699               	.global	MFRC522_request
+ 701               	MFRC522_request:
+ 702               	.LFB18:
+ 193:main.c        ****     uint8_t status;
+ 703               		.loc 1 193 0
+ 704               		.cfi_startproc
+ 705               	.LVL91:
+ 706 025a EF92      		push r14
+ 707               	.LCFI19:
+ 708               		.cfi_def_cfa_offset 3
+ 709               		.cfi_offset 14, -2
+ 710 025c FF92      		push r15
+ 711               	.LCFI20:
+ 712               		.cfi_def_cfa_offset 4
+ 713               		.cfi_offset 15, -3
+ 714 025e 0F93      		push r16
+ 715               	.LCFI21:
+ 716               		.cfi_def_cfa_offset 5
+ 717               		.cfi_offset 16, -4
+ 718 0260 1F93      		push r17
+ 719               	.LCFI22:
+ 720               		.cfi_def_cfa_offset 6
+ 721               		.cfi_offset 17, -5
+ 722 0262 CF93      		push r28
+ 723               	.LCFI23:
+ 724               		.cfi_def_cfa_offset 7
+ 725               		.cfi_offset 28, -6
+ 726 0264 DF93      		push r29
+ 727               	.LCFI24:
+ 728               		.cfi_def_cfa_offset 8
+ 729               		.cfi_offset 29, -7
+ 730 0266 1F92      		push __zero_reg__
+ 731               	.LCFI25:
+ 732               		.cfi_def_cfa_offset 9
+ 733 0268 CDB7      		in r28,__SP_L__
+ 734 026a DEB7      		in r29,__SP_H__
+ 735               	.LCFI26:
+ 736               		.cfi_def_cfa_register 28
+ 737               	/* prologue: function */
+ 738               	/* frame size = 1 */
+ 739               	/* stack size = 7 */
+ 740               	.L__stack_usage = 7
+ 741 026c 182F      		mov r17,r24
+ 742 026e 7B01      		movw r14,r22
+ 197:main.c        ****     TagType[0] = reqMode;
+ 743               		.loc 1 197 0
+ 744 0270 67E0      		ldi r22,lo8(7)
+ 745               	.LVL92:
+ 746 0272 8DE0      		ldi r24,lo8(13)
+ 747               	.LVL93:
+ 748 0274 0E94 0000 		call MFRC522_write
+ 749               	.LVL94:
+ 198:main.c        ****     status = MFRC522_toCard(PCD_TRANSCEIVE, TagType, 1, TagType, &backBits);
+ 750               		.loc 1 198 0
+ 751 0278 F701      		movw r30,r14
+ 752 027a 1083      		st Z,r17
+ 199:main.c        **** 
+ 753               		.loc 1 199 0
+ 754 027c 8E01      		movw r16,r28
+ 755 027e 0F5F      		subi r16,-1
+ 756 0280 1F4F      		sbci r17,-1
+ 757 0282 9701      		movw r18,r14
+ 758 0284 41E0      		ldi r20,lo8(1)
+ 759 0286 B701      		movw r22,r14
+ 760 0288 8CE0      		ldi r24,lo8(12)
+ 761 028a 0E94 0000 		call MFRC522_toCard
+ 762               	.LVL95:
+ 201:main.c        ****         status = MI_ERR;
+ 763               		.loc 1 201 0
+ 764 028e 8111      		cpse r24,__zero_reg__
+ 765 0290 00C0      		rjmp .L55
+ 201:main.c        ****         status = MI_ERR;
+ 766               		.loc 1 201 0 is_stmt 0 discriminator 1
+ 767 0292 9981      		ldd r25,Y+1
+ 768 0294 9031      		cpi r25,lo8(16)
+ 769 0296 01F0      		breq .L53
+ 770               	.L55:
+ 202:main.c        ****     }
+ 771               		.loc 1 202 0 is_stmt 1
+ 772 0298 82E0      		ldi r24,lo8(2)
+ 773               	.LVL96:
+ 774               	.L53:
+ 775               	/* epilogue start */
+ 206:main.c        **** 
+ 776               		.loc 1 206 0
+ 777 029a 0F90      		pop __tmp_reg__
+ 778 029c DF91      		pop r29
+ 779 029e CF91      		pop r28
+ 780 02a0 1F91      		pop r17
+ 781               	.LVL97:
+ 782 02a2 0F91      		pop r16
+ 783 02a4 FF90      		pop r15
+ 784 02a6 EF90      		pop r14
+ 785               	.LVL98:
+ 786 02a8 0895      		ret
+ 787               		.cfi_endproc
+ 788               	.LFE18:
+ 790               	.global	MFRC522_anticoll
+ 792               	MFRC522_anticoll:
+ 793               	.LFB20:
+ 286:main.c        **** 
+ 287:main.c        **** uint8_t MFRC522_anticoll(uint8_t *serNum) {
+ 794               		.loc 1 287 0
+ 795               		.cfi_startproc
+ 796               	.LVL99:
+ 797 02aa EF92      		push r14
+ 798               	.LCFI27:
+ 799               		.cfi_def_cfa_offset 3
+ 800               		.cfi_offset 14, -2
+ 801 02ac FF92      		push r15
+ 802               	.LCFI28:
+ 803               		.cfi_def_cfa_offset 4
+ 804               		.cfi_offset 15, -3
+ 805 02ae 0F93      		push r16
+ 806               	.LCFI29:
+ 807               		.cfi_def_cfa_offset 5
+ 808               		.cfi_offset 16, -4
+ 809 02b0 1F93      		push r17
+ 810               	.LCFI30:
+ 811               		.cfi_def_cfa_offset 6
+ 812               		.cfi_offset 17, -5
+ 813 02b2 CF93      		push r28
+ 814               	.LCFI31:
+ 815               		.cfi_def_cfa_offset 7
+ 816               		.cfi_offset 28, -6
+ 817 02b4 DF93      		push r29
+ 818               	.LCFI32:
+ 819               		.cfi_def_cfa_offset 8
+ 820               		.cfi_offset 29, -7
+ 821 02b6 1F92      		push __zero_reg__
+ 822               	.LCFI33:
+ 823               		.cfi_def_cfa_offset 9
+ 824 02b8 CDB7      		in r28,__SP_L__
+ 825 02ba DEB7      		in r29,__SP_H__
+ 826               	.LCFI34:
+ 827               		.cfi_def_cfa_register 28
+ 828               	/* prologue: function */
+ 829               	/* frame size = 1 */
+ 830               	/* stack size = 7 */
+ 831               	.L__stack_usage = 7
+ 832 02bc 7C01      		movw r14,r24
+ 833               	.LVL100:
+ 288:main.c        ****     uint8_t status;
+ 289:main.c        ****     uint8_t i;
+ 290:main.c        ****     uint8_t serNumCheck = 0;
+ 291:main.c        ****     uint8_t unLen;
+ 292:main.c        **** 
+ 293:main.c        ****     MFRC522_write(BitFramingReg, 0x00);
+ 834               		.loc 1 293 0
+ 835 02be 60E0      		ldi r22,0
+ 836 02c0 8DE0      		ldi r24,lo8(13)
+ 837               	.LVL101:
+ 838 02c2 0E94 0000 		call MFRC522_write
+ 839               	.LVL102:
+ 294:main.c        ****     serNum[0] = PICC_ANTICOLL;
+ 840               		.loc 1 294 0
+ 841 02c6 83E9      		ldi r24,lo8(-109)
+ 842 02c8 F701      		movw r30,r14
+ 843 02ca 8083      		st Z,r24
+ 295:main.c        ****     serNum[1] = 0x20;
+ 844               		.loc 1 295 0
+ 845 02cc 80E2      		ldi r24,lo8(32)
+ 846 02ce 8183      		std Z+1,r24
+ 296:main.c        ****     status = MFRC522_toCard(PCD_TRANSCEIVE, serNum, 2, serNum, &unLen);
+ 847               		.loc 1 296 0
+ 848 02d0 8E01      		movw r16,r28
+ 849 02d2 0F5F      		subi r16,-1
+ 850 02d4 1F4F      		sbci r17,-1
+ 851 02d6 9701      		movw r18,r14
+ 852 02d8 42E0      		ldi r20,lo8(2)
+ 853 02da B701      		movw r22,r14
+ 854 02dc 8CE0      		ldi r24,lo8(12)
+ 855 02de 0E94 0000 		call MFRC522_toCard
+ 856               	.LVL103:
+ 297:main.c        **** 
+ 298:main.c        ****     if (status == MI_OK) {
+ 857               		.loc 1 298 0
+ 858 02e2 8111      		cpse r24,__zero_reg__
+ 859 02e4 00C0      		rjmp .L57
+ 860 02e6 F701      		movw r30,r14
+ 861 02e8 9701      		movw r18,r14
+ 862 02ea 2C5F      		subi r18,-4
+ 863 02ec 3F4F      		sbci r19,-1
+ 864 02ee 90E0      		ldi r25,0
+ 865               	.LVL104:
+ 866               	.L58:
+ 299:main.c        ****         for (i = 0; i < 4; i++) {
+ 300:main.c        ****             serNumCheck ^= serNum[i];
+ 867               		.loc 1 300 0 discriminator 3
+ 868 02f0 4191      		ld r20,Z+
+ 869               	.LVL105:
+ 870 02f2 9427      		eor r25,r20
+ 871               	.LVL106:
+ 299:main.c        ****         for (i = 0; i < 4; i++) {
+ 872               		.loc 1 299 0 discriminator 3
+ 873 02f4 E217      		cp r30,r18
+ 874 02f6 F307      		cpc r31,r19
+ 875 02f8 01F4      		brne .L58
+ 301:main.c        ****         }
+ 302:main.c        ****         if (serNumCheck != serNum[i]) {
+ 876               		.loc 1 302 0
+ 877 02fa F701      		movw r30,r14
+ 878               	.LVL107:
+ 879 02fc 2481      		ldd r18,Z+4
+ 880 02fe 9213      		cpse r25,r18
+ 303:main.c        ****             status = MI_ERR;
+ 881               		.loc 1 303 0
+ 882 0300 82E0      		ldi r24,lo8(2)
+ 883               	.LVL108:
+ 884               	.L57:
+ 885               	/* epilogue start */
+ 304:main.c        ****         }
+ 305:main.c        ****     }
+ 306:main.c        **** 
+ 307:main.c        ****     return status;
+ 308:main.c        **** }
+ 886               		.loc 1 308 0
+ 887 0302 0F90      		pop __tmp_reg__
+ 888 0304 DF91      		pop r29
+ 889 0306 CF91      		pop r28
+ 890 0308 1F91      		pop r17
+ 891 030a 0F91      		pop r16
+ 892 030c FF90      		pop r15
+ 893 030e EF90      		pop r14
+ 894               	.LVL109:
+ 895 0310 0895      		ret
+ 896               		.cfi_endproc
+ 897               	.LFE20:
+ 899               	.global	initiate_ignition
+ 901               	initiate_ignition:
+ 902               	.LFB21:
+ 309:main.c        **** 
+ 310:main.c        **** void initiate_ignition(void) {
+ 903               		.loc 1 310 0
+ 904               		.cfi_startproc
+ 905               	/* prologue: function */
+ 906               	/* frame size = 0 */
+ 907               	/* stack size = 0 */
+ 908               	.L__stack_usage = 0
+ 311:main.c        ****     DDRD |= (1<<IGNITION_PIN);
+ 909               		.loc 1 311 0
+ 910 0312 539A      		sbi 0xa,3
+ 911 0314 0895      		ret
+ 912               		.cfi_endproc
+ 913               	.LFE21:
+ 915               	.global	ignition_on
+ 917               	ignition_on:
+ 918               	.LFB22:
+ 312:main.c        **** }
+ 313:main.c        **** 
+ 314:main.c        **** void ignition_on(void) {
+ 919               		.loc 1 314 0
+ 920               		.cfi_startproc
+ 921               	/* prologue: function */
+ 922               	/* frame size = 0 */
+ 923               	/* stack size = 0 */
+ 924               	.L__stack_usage = 0
+ 315:main.c        ****     PORTD |= (1 << IGNITION_PIN);  // Turn on ignition
+ 925               		.loc 1 315 0
+ 926 0316 5B9A      		sbi 0xb,3
+ 927               	.LVL110:
+ 928               	.LBB28:
+ 929               	.LBB29:
+ 930               		.file 2 "/usr/lib/avr/include/util/delay.h"
+   1:/usr/lib/avr/include/util/delay.h **** /* Copyright (c) 2002, Marek Michalkiewicz
+   2:/usr/lib/avr/include/util/delay.h ****    Copyright (c) 2004,2005,2007 Joerg Wunsch
+   3:/usr/lib/avr/include/util/delay.h ****    Copyright (c) 2007  Florin-Viorel Petrov
+   4:/usr/lib/avr/include/util/delay.h ****    All rights reserved.
+   5:/usr/lib/avr/include/util/delay.h **** 
+   6:/usr/lib/avr/include/util/delay.h ****    Redistribution and use in source and binary forms, with or without
+   7:/usr/lib/avr/include/util/delay.h ****    modification, are permitted provided that the following conditions are met:
+   8:/usr/lib/avr/include/util/delay.h **** 
+   9:/usr/lib/avr/include/util/delay.h ****    * Redistributions of source code must retain the above copyright
+  10:/usr/lib/avr/include/util/delay.h ****      notice, this list of conditions and the following disclaimer.
+  11:/usr/lib/avr/include/util/delay.h **** 
+  12:/usr/lib/avr/include/util/delay.h ****    * Redistributions in binary form must reproduce the above copyright
+  13:/usr/lib/avr/include/util/delay.h ****      notice, this list of conditions and the following disclaimer in
+  14:/usr/lib/avr/include/util/delay.h ****      the documentation and/or other materials provided with the
+  15:/usr/lib/avr/include/util/delay.h ****      distribution.
+  16:/usr/lib/avr/include/util/delay.h **** 
+  17:/usr/lib/avr/include/util/delay.h ****    * Neither the name of the copyright holders nor the names of
+  18:/usr/lib/avr/include/util/delay.h ****      contributors may be used to endorse or promote products derived
+  19:/usr/lib/avr/include/util/delay.h ****      from this software without specific prior written permission.
+  20:/usr/lib/avr/include/util/delay.h **** 
+  21:/usr/lib/avr/include/util/delay.h ****   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  22:/usr/lib/avr/include/util/delay.h ****   AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  23:/usr/lib/avr/include/util/delay.h ****   IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  24:/usr/lib/avr/include/util/delay.h ****   ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+  25:/usr/lib/avr/include/util/delay.h ****   LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+  26:/usr/lib/avr/include/util/delay.h ****   CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+  27:/usr/lib/avr/include/util/delay.h ****   SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  28:/usr/lib/avr/include/util/delay.h ****   INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+  29:/usr/lib/avr/include/util/delay.h ****   CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+  30:/usr/lib/avr/include/util/delay.h ****   ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+  31:/usr/lib/avr/include/util/delay.h ****   POSSIBILITY OF SUCH DAMAGE. */
+  32:/usr/lib/avr/include/util/delay.h **** 
+  33:/usr/lib/avr/include/util/delay.h **** /* $Id$ */
+  34:/usr/lib/avr/include/util/delay.h **** 
+  35:/usr/lib/avr/include/util/delay.h **** #ifndef _UTIL_DELAY_H_
+  36:/usr/lib/avr/include/util/delay.h **** #define _UTIL_DELAY_H_ 1
+  37:/usr/lib/avr/include/util/delay.h **** 
+  38:/usr/lib/avr/include/util/delay.h **** #ifndef __DOXYGEN__
+  39:/usr/lib/avr/include/util/delay.h **** #  ifndef __HAS_DELAY_CYCLES
+  40:/usr/lib/avr/include/util/delay.h **** #    define __HAS_DELAY_CYCLES 1
+  41:/usr/lib/avr/include/util/delay.h **** #  endif
+  42:/usr/lib/avr/include/util/delay.h **** #endif  /* __DOXYGEN__ */
+  43:/usr/lib/avr/include/util/delay.h **** 
+  44:/usr/lib/avr/include/util/delay.h **** #include <inttypes.h>
+  45:/usr/lib/avr/include/util/delay.h **** #include <util/delay_basic.h>
+  46:/usr/lib/avr/include/util/delay.h **** #include <math.h>
+  47:/usr/lib/avr/include/util/delay.h **** 
+  48:/usr/lib/avr/include/util/delay.h **** /** \file */
+  49:/usr/lib/avr/include/util/delay.h **** /** \defgroup util_delay <util/delay.h>: Convenience functions for busy-wait delay loops
+  50:/usr/lib/avr/include/util/delay.h ****     \code
+  51:/usr/lib/avr/include/util/delay.h ****     #define F_CPU 1000000UL  // 1 MHz
+  52:/usr/lib/avr/include/util/delay.h ****     //#define F_CPU 14.7456E6
+  53:/usr/lib/avr/include/util/delay.h ****     #include <util/delay.h>
+  54:/usr/lib/avr/include/util/delay.h ****     \endcode
+  55:/usr/lib/avr/include/util/delay.h **** 
+  56:/usr/lib/avr/include/util/delay.h ****     \note As an alternative method, it is possible to pass the
+  57:/usr/lib/avr/include/util/delay.h ****     F_CPU macro down to the compiler from the Makefile.
+  58:/usr/lib/avr/include/util/delay.h ****     Obviously, in that case, no \c \#define statement should be
+  59:/usr/lib/avr/include/util/delay.h ****     used.
+  60:/usr/lib/avr/include/util/delay.h **** 
+  61:/usr/lib/avr/include/util/delay.h ****     The functions in this header file are wrappers around the basic
+  62:/usr/lib/avr/include/util/delay.h ****     busy-wait functions from <util/delay_basic.h>.  They are meant as
+  63:/usr/lib/avr/include/util/delay.h ****     convenience functions where actual time values can be specified
+  64:/usr/lib/avr/include/util/delay.h ****     rather than a number of cycles to wait for.  The idea behind is
+  65:/usr/lib/avr/include/util/delay.h ****     that compile-time constant expressions will be eliminated by
+  66:/usr/lib/avr/include/util/delay.h ****     compiler optimization so floating-point expressions can be used
+  67:/usr/lib/avr/include/util/delay.h ****     to calculate the number of delay cycles needed based on the CPU
+  68:/usr/lib/avr/include/util/delay.h ****     frequency passed by the macro F_CPU.
+  69:/usr/lib/avr/include/util/delay.h **** 
+  70:/usr/lib/avr/include/util/delay.h ****     \note In order for these functions to work as intended, compiler
+  71:/usr/lib/avr/include/util/delay.h ****     optimizations <em>must</em> be enabled, and the delay time
+  72:/usr/lib/avr/include/util/delay.h ****     <em>must</em> be an expression that is a known constant at
+  73:/usr/lib/avr/include/util/delay.h ****     compile-time.  If these requirements are not met, the resulting
+  74:/usr/lib/avr/include/util/delay.h ****     delay will be much longer (and basically unpredictable), and
+  75:/usr/lib/avr/include/util/delay.h ****     applications that otherwise do not use floating-point calculations
+  76:/usr/lib/avr/include/util/delay.h ****     will experience severe code bloat by the floating-point library
+  77:/usr/lib/avr/include/util/delay.h ****     routines linked into the application.
+  78:/usr/lib/avr/include/util/delay.h **** 
+  79:/usr/lib/avr/include/util/delay.h ****     The functions available allow the specification of microsecond, and
+  80:/usr/lib/avr/include/util/delay.h ****     millisecond delays directly, using the application-supplied macro
+  81:/usr/lib/avr/include/util/delay.h ****     F_CPU as the CPU clock frequency (in Hertz).
+  82:/usr/lib/avr/include/util/delay.h **** 
+  83:/usr/lib/avr/include/util/delay.h **** */
+  84:/usr/lib/avr/include/util/delay.h **** 
+  85:/usr/lib/avr/include/util/delay.h **** #if !defined(__DOXYGEN__)
+  86:/usr/lib/avr/include/util/delay.h **** static __inline__ void _delay_us(double __us) __attribute__((__always_inline__));
+  87:/usr/lib/avr/include/util/delay.h **** static __inline__ void _delay_ms(double __ms) __attribute__((__always_inline__));
+  88:/usr/lib/avr/include/util/delay.h **** #endif
+  89:/usr/lib/avr/include/util/delay.h **** 
+  90:/usr/lib/avr/include/util/delay.h **** #ifndef F_CPU
+  91:/usr/lib/avr/include/util/delay.h **** /* prevent compiler error by supplying a default */
+  92:/usr/lib/avr/include/util/delay.h **** # warning "F_CPU not defined for <util/delay.h>"
+  93:/usr/lib/avr/include/util/delay.h **** /** \ingroup util_delay
+  94:/usr/lib/avr/include/util/delay.h ****     \def F_CPU
+  95:/usr/lib/avr/include/util/delay.h ****     \brief CPU frequency in Hz
+  96:/usr/lib/avr/include/util/delay.h **** 
+  97:/usr/lib/avr/include/util/delay.h ****     The macro F_CPU specifies the CPU frequency to be considered by
+  98:/usr/lib/avr/include/util/delay.h ****     the delay macros.  This macro is normally supplied by the
+  99:/usr/lib/avr/include/util/delay.h ****     environment (e.g. from within a project header, or the project's
+ 100:/usr/lib/avr/include/util/delay.h ****     Makefile).  The value 1 MHz here is only provided as a "vanilla"
+ 101:/usr/lib/avr/include/util/delay.h ****     fallback if no such user-provided definition could be found.
+ 102:/usr/lib/avr/include/util/delay.h **** 
+ 103:/usr/lib/avr/include/util/delay.h ****     In terms of the delay functions, the CPU frequency can be given as
+ 104:/usr/lib/avr/include/util/delay.h ****     a floating-point constant (e.g. 3.6864E6 for 3.6864 MHz).
+ 105:/usr/lib/avr/include/util/delay.h ****     However, the macros in <util/setbaud.h> require it to be an
+ 106:/usr/lib/avr/include/util/delay.h ****     integer value.
+ 107:/usr/lib/avr/include/util/delay.h ****  */
+ 108:/usr/lib/avr/include/util/delay.h **** # define F_CPU 1000000UL
+ 109:/usr/lib/avr/include/util/delay.h **** #endif
+ 110:/usr/lib/avr/include/util/delay.h **** 
+ 111:/usr/lib/avr/include/util/delay.h **** #ifndef __OPTIMIZE__
+ 112:/usr/lib/avr/include/util/delay.h **** # warning "Compiler optimizations disabled; functions from <util/delay.h> won't work as designed"
+ 113:/usr/lib/avr/include/util/delay.h **** #endif
+ 114:/usr/lib/avr/include/util/delay.h **** 
+ 115:/usr/lib/avr/include/util/delay.h **** #if __HAS_DELAY_CYCLES && defined(__OPTIMIZE__) && \
+ 116:/usr/lib/avr/include/util/delay.h ****   !defined(__DELAY_BACKWARD_COMPATIBLE__) &&	   \
+ 117:/usr/lib/avr/include/util/delay.h ****   __STDC_HOSTED__
+ 118:/usr/lib/avr/include/util/delay.h **** #  include <math.h>
+ 119:/usr/lib/avr/include/util/delay.h **** #endif
+ 120:/usr/lib/avr/include/util/delay.h **** 
+ 121:/usr/lib/avr/include/util/delay.h **** /**
+ 122:/usr/lib/avr/include/util/delay.h ****    \ingroup util_delay
+ 123:/usr/lib/avr/include/util/delay.h **** 
+ 124:/usr/lib/avr/include/util/delay.h ****    Perform a delay of \c __ms milliseconds, using _delay_loop_2().
+ 125:/usr/lib/avr/include/util/delay.h **** 
+ 126:/usr/lib/avr/include/util/delay.h ****    The macro F_CPU is supposed to be defined to a
+ 127:/usr/lib/avr/include/util/delay.h ****    constant defining the CPU clock frequency (in Hertz).
+ 128:/usr/lib/avr/include/util/delay.h **** 
+ 129:/usr/lib/avr/include/util/delay.h ****    The maximal possible delay is 262.14 ms / F_CPU in MHz.
+ 130:/usr/lib/avr/include/util/delay.h **** 
+ 131:/usr/lib/avr/include/util/delay.h ****    When the user request delay which exceed the maximum possible one,
+ 132:/usr/lib/avr/include/util/delay.h ****    _delay_ms() provides a decreased resolution functionality. In this
+ 133:/usr/lib/avr/include/util/delay.h ****    mode _delay_ms() will work with a resolution of 1/10 ms, providing
+ 134:/usr/lib/avr/include/util/delay.h ****    delays up to 6.5535 seconds (independent from CPU frequency).  The
+ 135:/usr/lib/avr/include/util/delay.h ****    user will not be informed about decreased resolution.
+ 136:/usr/lib/avr/include/util/delay.h **** 
+ 137:/usr/lib/avr/include/util/delay.h ****    If the avr-gcc toolchain has __builtin_avr_delay_cycles()
+ 138:/usr/lib/avr/include/util/delay.h ****    support, maximal possible delay is 4294967.295 ms/ F_CPU in MHz. For
+ 139:/usr/lib/avr/include/util/delay.h ****    values greater than the maximal possible delay, overflows results in
+ 140:/usr/lib/avr/include/util/delay.h ****    no delay i.e., 0ms.
+ 141:/usr/lib/avr/include/util/delay.h **** 
+ 142:/usr/lib/avr/include/util/delay.h ****    Conversion of \c __ms into clock cycles may not always result in
+ 143:/usr/lib/avr/include/util/delay.h ****    integer.  By default, the clock cycles rounded up to next
+ 144:/usr/lib/avr/include/util/delay.h ****    integer. This ensures that the user gets at least \c __ms
+ 145:/usr/lib/avr/include/util/delay.h ****    microseconds of delay.
+ 146:/usr/lib/avr/include/util/delay.h **** 
+ 147:/usr/lib/avr/include/util/delay.h ****    Alternatively, by defining the macro \c __DELAY_ROUND_DOWN__, or
+ 148:/usr/lib/avr/include/util/delay.h ****    \c __DELAY_ROUND_CLOSEST__, before including this header file, the
+ 149:/usr/lib/avr/include/util/delay.h ****    algorithm can be made to round down, or round to closest integer,
+ 150:/usr/lib/avr/include/util/delay.h ****    respectively.
+ 151:/usr/lib/avr/include/util/delay.h **** 
+ 152:/usr/lib/avr/include/util/delay.h ****    \note
+ 153:/usr/lib/avr/include/util/delay.h **** 
+ 154:/usr/lib/avr/include/util/delay.h ****    The implementation of _delay_ms() based on
+ 155:/usr/lib/avr/include/util/delay.h ****    __builtin_avr_delay_cycles() is not backward compatible with older
+ 156:/usr/lib/avr/include/util/delay.h ****    implementations.  In order to get functionality backward compatible
+ 157:/usr/lib/avr/include/util/delay.h ****    with previous versions, the macro \c "__DELAY_BACKWARD_COMPATIBLE__"
+ 158:/usr/lib/avr/include/util/delay.h ****    must be defined before including this header file. Also, the
+ 159:/usr/lib/avr/include/util/delay.h ****    backward compatible algorithm will be chosen if the code is
+ 160:/usr/lib/avr/include/util/delay.h ****    compiled in a <em>freestanding environment</em> (GCC option
+ 161:/usr/lib/avr/include/util/delay.h ****    \c -ffreestanding), as the math functions required for rounding are
+ 162:/usr/lib/avr/include/util/delay.h ****    not available to the compiler then.
+ 163:/usr/lib/avr/include/util/delay.h **** 
+ 164:/usr/lib/avr/include/util/delay.h ****  */
+ 165:/usr/lib/avr/include/util/delay.h **** void
+ 166:/usr/lib/avr/include/util/delay.h **** _delay_ms(double __ms)
+ 167:/usr/lib/avr/include/util/delay.h **** {
+ 168:/usr/lib/avr/include/util/delay.h **** 	double __tmp ;
+ 169:/usr/lib/avr/include/util/delay.h **** #if __HAS_DELAY_CYCLES && defined(__OPTIMIZE__) && \
+ 170:/usr/lib/avr/include/util/delay.h ****   !defined(__DELAY_BACKWARD_COMPATIBLE__) &&	   \
+ 171:/usr/lib/avr/include/util/delay.h ****   __STDC_HOSTED__
+ 172:/usr/lib/avr/include/util/delay.h **** 	uint32_t __ticks_dc;
+ 173:/usr/lib/avr/include/util/delay.h **** 	extern void __builtin_avr_delay_cycles(unsigned long);
+ 174:/usr/lib/avr/include/util/delay.h **** 	__tmp = ((F_CPU) / 1e3) * __ms;
+ 175:/usr/lib/avr/include/util/delay.h **** 
+ 176:/usr/lib/avr/include/util/delay.h **** 	#if defined(__DELAY_ROUND_DOWN__)
+ 177:/usr/lib/avr/include/util/delay.h **** 		__ticks_dc = (uint32_t)fabs(__tmp);
+ 178:/usr/lib/avr/include/util/delay.h **** 
+ 179:/usr/lib/avr/include/util/delay.h **** 	#elif defined(__DELAY_ROUND_CLOSEST__)
+ 180:/usr/lib/avr/include/util/delay.h **** 		__ticks_dc = (uint32_t)(fabs(__tmp)+0.5);
+ 181:/usr/lib/avr/include/util/delay.h **** 
+ 182:/usr/lib/avr/include/util/delay.h **** 	#else
+ 183:/usr/lib/avr/include/util/delay.h **** 		//round up by default
+ 184:/usr/lib/avr/include/util/delay.h **** 		__ticks_dc = (uint32_t)(ceil(fabs(__tmp)));
+ 185:/usr/lib/avr/include/util/delay.h **** 	#endif
+ 186:/usr/lib/avr/include/util/delay.h **** 
+ 187:/usr/lib/avr/include/util/delay.h **** 	__builtin_avr_delay_cycles(__ticks_dc);
+ 931               		.loc 2 187 0
+ 932 0318 2FEF      		ldi r18,lo8(1599999)
+ 933 031a 89E6      		ldi r24,hi8(1599999)
+ 934 031c 98E1      		ldi r25,hlo8(1599999)
+ 935 031e 2150      	1:	subi r18,1
+ 936 0320 8040      		sbci r24,0
+ 937 0322 9040      		sbci r25,0
+ 938 0324 01F4      		brne 1b
+ 939 0326 00C0      		rjmp .
+ 940 0328 0000      		nop
+ 941               	.LVL111:
+ 942               	.LBE29:
+ 943               	.LBE28:
+ 316:main.c        ****     _delay_ms(500);                // Delay for 5s
+ 317:main.c        ****     PORTD &= ~(1 << IGNITION_PIN); // Turn off ignition
+ 944               		.loc 1 317 0
+ 945 032a 5B98      		cbi 0xb,3
+ 946               	.LVL112:
+ 947               	.LBB30:
+ 948               	.LBB31:
+ 949               		.loc 2 187 0
+ 950 032c 2FEF      		ldi r18,lo8(159999)
+ 951 032e 80E7      		ldi r24,hi8(159999)
+ 952 0330 92E0      		ldi r25,hlo8(159999)
+ 953 0332 2150      	1:	subi r18,1
+ 954 0334 8040      		sbci r24,0
+ 955 0336 9040      		sbci r25,0
+ 956 0338 01F4      		brne 1b
+ 957 033a 00C0      		rjmp .
+ 958 033c 0000      		nop
+ 959               	.LVL113:
+ 960 033e 0895      		ret
+ 961               	.LBE31:
+ 962               	.LBE30:
+ 963               		.cfi_endproc
+ 964               	.LFE22:
+ 966               	.global	i2c_init
+ 968               	i2c_init:
+ 969               	.LFB23:
+ 318:main.c        ****     _delay_ms(50);                // Delay for 5s
+ 319:main.c        **** }
+ 320:main.c        **** 
+ 321:main.c        **** 
+ 322:main.c        **** void i2c_init(void) {
+ 970               		.loc 1 322 0
+ 971               		.cfi_startproc
+ 972               	/* prologue: function */
+ 973               	/* frame size = 0 */
+ 974               	/* stack size = 0 */
+ 975               	.L__stack_usage = 0
+ 323:main.c        ****     // Initialize I2C (TWI) interface
+ 324:main.c        ****     TWSR = 0x00; // Prescaler value of 1
+ 976               		.loc 1 324 0
+ 977 0340 1092 B900 		sts 185,__zero_reg__
+ 325:main.c        ****     TWBR = ((F_CPU/100000UL) - 16) / 2; // SCL frequency 100kHz
+ 978               		.loc 1 325 0
+ 979 0344 88E4      		ldi r24,lo8(72)
+ 980 0346 8093 B800 		sts 184,r24
+ 981 034a 0895      		ret
+ 982               		.cfi_endproc
+ 983               	.LFE23:
+ 985               	.global	i2c_start
+ 987               	i2c_start:
+ 988               	.LFB24:
+ 326:main.c        **** }
+ 327:main.c        **** 
+ 328:main.c        **** void i2c_start(uint8_t address) {
+ 989               		.loc 1 328 0
+ 990               		.cfi_startproc
+ 991               	.LVL114:
+ 992               	/* prologue: function */
+ 993               	/* frame size = 0 */
+ 994               	/* stack size = 0 */
+ 995               	.L__stack_usage = 0
+ 329:main.c        ****     // Send start condition
+ 330:main.c        ****     TWCR = (1<<TWSTA) | (1<<TWEN) | (1<<TWINT);
+ 996               		.loc 1 330 0
+ 997 034c 94EA      		ldi r25,lo8(-92)
+ 998 034e 9093 BC00 		sts 188,r25
+ 999               	.L64:
+ 331:main.c        ****     while (!(TWCR & (1<<TWINT))); // Wait for start to be transmitted
+ 1000               		.loc 1 331 0 discriminator 1
+ 1001 0352 9091 BC00 		lds r25,188
+ 1002 0356 97FF      		sbrs r25,7
+ 1003 0358 00C0      		rjmp .L64
+ 332:main.c        **** 
+ 333:main.c        ****     // Load slave address into data register
+ 334:main.c        ****     TWDR = address;
+ 1004               		.loc 1 334 0
+ 1005 035a 8093 BB00 		sts 187,r24
+ 335:main.c        ****     TWCR = (1<<TWEN) | (1<<TWINT); // Clear TWINT to start transmission
+ 1006               		.loc 1 335 0
+ 1007 035e 84E8      		ldi r24,lo8(-124)
+ 1008               	.LVL115:
+ 1009 0360 8093 BC00 		sts 188,r24
+ 1010               	.LVL116:
+ 1011               	.L65:
+ 336:main.c        ****     while (!(TWCR & (1<<TWINT))); // Wait for end of transmission
+ 1012               		.loc 1 336 0 discriminator 1
+ 1013 0364 8091 BC00 		lds r24,188
+ 1014 0368 87FF      		sbrs r24,7
+ 1015 036a 00C0      		rjmp .L65
+ 1016               	/* epilogue start */
+ 337:main.c        **** }
+ 1017               		.loc 1 337 0
+ 1018 036c 0895      		ret
+ 1019               		.cfi_endproc
+ 1020               	.LFE24:
+ 1022               	.global	i2c_stop
+ 1024               	i2c_stop:
+ 1025               	.LFB25:
+ 338:main.c        **** 
+ 339:main.c        **** void i2c_stop(void) {
+ 1026               		.loc 1 339 0
+ 1027               		.cfi_startproc
+ 1028               	/* prologue: function */
+ 1029               	/* frame size = 0 */
+ 1030               	/* stack size = 0 */
+ 1031               	.L__stack_usage = 0
+ 340:main.c        ****     // Send stop condition
+ 341:main.c        ****     TWCR = (1<<TWSTO) | (1<<TWEN) | (1<<TWINT);
+ 1032               		.loc 1 341 0
+ 1033 036e 84E9      		ldi r24,lo8(-108)
+ 1034 0370 8093 BC00 		sts 188,r24
+ 1035               	.L69:
+ 342:main.c        ****     while (TWCR & (1<<TWSTO)); // Wait for stop to be transmitted
+ 1036               		.loc 1 342 0 discriminator 1
+ 1037 0374 8091 BC00 		lds r24,188
+ 1038 0378 84FD      		sbrc r24,4
+ 1039 037a 00C0      		rjmp .L69
+ 1040               	/* epilogue start */
+ 343:main.c        **** }
+ 1041               		.loc 1 343 0
+ 1042 037c 0895      		ret
+ 1043               		.cfi_endproc
+ 1044               	.LFE25:
+ 1046               	.global	i2c_write
+ 1048               	i2c_write:
+ 1049               	.LFB26:
+ 344:main.c        **** 
+ 345:main.c        **** void i2c_write(uint8_t data) {
+ 1050               		.loc 1 345 0
+ 1051               		.cfi_startproc
+ 1052               	.LVL117:
+ 1053               	/* prologue: function */
+ 1054               	/* frame size = 0 */
+ 1055               	/* stack size = 0 */
+ 1056               	.L__stack_usage = 0
+ 346:main.c        ****     TWDR = data;
+ 1057               		.loc 1 346 0
+ 1058 037e 8093 BB00 		sts 187,r24
+ 347:main.c        ****     TWCR = (1<<TWEN) | (1<<TWINT);
+ 1059               		.loc 1 347 0
+ 1060 0382 84E8      		ldi r24,lo8(-124)
+ 1061               	.LVL118:
+ 1062 0384 8093 BC00 		sts 188,r24
+ 1063               	.LVL119:
+ 1064               	.L72:
+ 348:main.c        ****     while (!(TWCR & (1<<TWINT))); // Wait for end of transmission
+ 1065               		.loc 1 348 0 discriminator 1
+ 1066 0388 8091 BC00 		lds r24,188
+ 1067 038c 87FF      		sbrs r24,7
+ 1068 038e 00C0      		rjmp .L72
+ 1069               	/* epilogue start */
+ 349:main.c        **** }
+ 1070               		.loc 1 349 0
+ 1071 0390 0895      		ret
+ 1072               		.cfi_endproc
+ 1073               	.LFE26:
+ 1075               	.global	LCD_SendCommand
+ 1077               	LCD_SendCommand:
+ 1078               	.LFB28:
+ 350:main.c        **** 
+ 351:main.c        **** void LCD_Init(void) {
+ 352:main.c        ****     _delay_ms(50); // Wait for more than 40ms after VCC rises to 4.5V
+ 353:main.c        ****     LCD_SendCommand(0x03);
+ 354:main.c        ****     _delay_ms(5);  // Wait for more than 4.1ms
+ 355:main.c        ****     LCD_SendCommand(0x03);
+ 356:main.c        ****     _delay_us(150);
+ 357:main.c        ****     LCD_SendCommand(0x03);
+ 358:main.c        ****     LCD_SendCommand(0x02); // Set to 4-bit mode
+ 359:main.c        ****     LCD_SendCommand(0x28); // Function set: 4-bit, 2 lines, 5x8 dots
+ 360:main.c        ****     LCD_SendCommand(0x0C); // Display ON, cursor OFF, blink OFF
+ 361:main.c        ****     LCD_SendCommand(0x06); // Entry mode set: increment automatically, no shift
+ 362:main.c        ****     LCD_SendCommand(0x01); // Clear display
+ 363:main.c        ****     _delay_ms(2);  // Delay after clearing display
+ 364:main.c        **** }
+ 365:main.c        **** 
+ 366:main.c        **** void LCD_SendCommand(uint8_t cmd) {
+ 1079               		.loc 1 366 0
+ 1080               		.cfi_startproc
+ 1081               	.LVL120:
+ 1082 0392 1F93      		push r17
+ 1083               	.LCFI35:
+ 1084               		.cfi_def_cfa_offset 3
+ 1085               		.cfi_offset 17, -2
+ 1086 0394 CF93      		push r28
+ 1087               	.LCFI36:
+ 1088               		.cfi_def_cfa_offset 4
+ 1089               		.cfi_offset 28, -3
+ 1090 0396 DF93      		push r29
+ 1091               	.LCFI37:
+ 1092               		.cfi_def_cfa_offset 5
+ 1093               		.cfi_offset 29, -4
+ 1094               	/* prologue: function */
+ 1095               	/* frame size = 0 */
+ 1096               	/* stack size = 3 */
+ 1097               	.L__stack_usage = 3
+ 1098 0398 C82F      		mov r28,r24
+ 367:main.c        ****     i2c_start(LCD_ADDR<<1);
+ 1099               		.loc 1 367 0
+ 1100 039a 8EE4      		ldi r24,lo8(78)
+ 1101               	.LVL121:
+ 1102 039c 0E94 0000 		call i2c_start
+ 1103               	.LVL122:
+ 368:main.c        ****     i2c_write((cmd & 0xF0) | 0x08); // Send high nibble
+ 1104               		.loc 1 368 0
+ 1105 03a0 1C2F      		mov r17,r28
+ 1106 03a2 107F      		andi r17,lo8(-16)
+ 1107 03a4 D12F      		mov r29,r17
+ 1108 03a6 D860      		ori r29,lo8(8)
+ 1109 03a8 8D2F      		mov r24,r29
+ 1110 03aa 0E94 0000 		call i2c_write
+ 1111               	.LVL123:
+ 369:main.c        ****     i2c_write((cmd & 0xF0) | 0x0C); // Enable bit high
+ 1112               		.loc 1 369 0
+ 1113 03ae 812F      		mov r24,r17
+ 1114 03b0 8C60      		ori r24,lo8(12)
+ 1115 03b2 0E94 0000 		call i2c_write
+ 1116               	.LVL124:
+ 370:main.c        ****     i2c_write((cmd & 0xF0) | 0x08); // Enable bit low
+ 1117               		.loc 1 370 0
+ 1118 03b6 8D2F      		mov r24,r29
+ 1119 03b8 0E94 0000 		call i2c_write
+ 1120               	.LVL125:
+ 371:main.c        ****     i2c_write((cmd << 4) | 0x08);   // Send low nibble
+ 1121               		.loc 1 371 0
+ 1122 03bc 80E1      		ldi r24,lo8(16)
+ 1123 03be C89F      		mul r28,r24
+ 1124 03c0 E001      		movw r28,r0
+ 1125 03c2 1124      		clr __zero_reg__
+ 1126               	.LVL126:
+ 1127 03c4 DC2F      		mov r29,r28
+ 1128 03c6 D860      		ori r29,lo8(8)
+ 1129 03c8 8D2F      		mov r24,r29
+ 1130 03ca 0E94 0000 		call i2c_write
+ 1131               	.LVL127:
+ 372:main.c        ****     i2c_write((cmd << 4) | 0x0C);   // Enable bit high
+ 1132               		.loc 1 372 0
+ 1133 03ce 8C2F      		mov r24,r28
+ 1134 03d0 8C60      		ori r24,lo8(12)
+ 1135 03d2 0E94 0000 		call i2c_write
+ 1136               	.LVL128:
+ 373:main.c        ****     i2c_write((cmd << 4) | 0x08);   // Enable bit low
+ 1137               		.loc 1 373 0
+ 1138 03d6 8D2F      		mov r24,r29
+ 1139 03d8 0E94 0000 		call i2c_write
+ 1140               	.LVL129:
+ 1141               	/* epilogue start */
+ 374:main.c        ****     i2c_stop();
+ 375:main.c        **** }
+ 1142               		.loc 1 375 0
+ 1143 03dc DF91      		pop r29
+ 1144 03de CF91      		pop r28
+ 1145 03e0 1F91      		pop r17
+ 374:main.c        ****     i2c_stop();
+ 1146               		.loc 1 374 0
+ 1147 03e2 0C94 0000 		jmp i2c_stop
+ 1148               	.LVL130:
+ 1149               		.cfi_endproc
+ 1150               	.LFE28:
+ 1152               	.global	LCD_Init
+ 1154               	LCD_Init:
+ 1155               	.LFB27:
+ 351:main.c        ****     _delay_ms(50); // Wait for more than 40ms after VCC rises to 4.5V
+ 1156               		.loc 1 351 0
+ 1157               		.cfi_startproc
+ 1158               	/* prologue: function */
+ 1159               	/* frame size = 0 */
+ 1160               	/* stack size = 0 */
+ 1161               	.L__stack_usage = 0
+ 1162               	.LVL131:
+ 1163               	.LBB32:
+ 1164               	.LBB33:
+ 1165               		.loc 2 187 0
+ 1166 03e6 2FEF      		ldi r18,lo8(159999)
+ 1167 03e8 80E7      		ldi r24,hi8(159999)
+ 1168 03ea 92E0      		ldi r25,hlo8(159999)
+ 1169 03ec 2150      	1:	subi r18,1
+ 1170 03ee 8040      		sbci r24,0
+ 1171 03f0 9040      		sbci r25,0
+ 1172 03f2 01F4      		brne 1b
+ 1173 03f4 00C0      		rjmp .
+ 1174 03f6 0000      		nop
+ 1175               	.LVL132:
+ 1176               	.LBE33:
+ 1177               	.LBE32:
+ 353:main.c        ****     _delay_ms(5);  // Wait for more than 4.1ms
+ 1178               		.loc 1 353 0
+ 1179 03f8 83E0      		ldi r24,lo8(3)
+ 1180 03fa 0E94 0000 		call LCD_SendCommand
+ 1181               	.LVL133:
+ 1182               	.LBB34:
+ 1183               	.LBB35:
+ 1184               		.loc 2 187 0
+ 1185 03fe 8FE1      		ldi r24,lo8(19999)
+ 1186 0400 9EE4      		ldi r25,hi8(19999)
+ 1187 0402 0197      	1:	sbiw r24,1
+ 1188 0404 01F4      		brne 1b
+ 1189 0406 00C0      		rjmp .
+ 1190 0408 0000      		nop
+ 1191               	.LVL134:
+ 1192               	.LBE35:
+ 1193               	.LBE34:
+ 355:main.c        ****     _delay_us(150);
+ 1194               		.loc 1 355 0
+ 1195 040a 83E0      		ldi r24,lo8(3)
+ 1196 040c 0E94 0000 		call LCD_SendCommand
+ 1197               	.LVL135:
+ 1198               	.LBB36:
+ 1199               	.LBB37:
+ 188:/usr/lib/avr/include/util/delay.h **** 
+ 189:/usr/lib/avr/include/util/delay.h **** #else
+ 190:/usr/lib/avr/include/util/delay.h **** 	uint16_t __ticks;
+ 191:/usr/lib/avr/include/util/delay.h **** 	__tmp = ((F_CPU) / 4e3) * __ms;
+ 192:/usr/lib/avr/include/util/delay.h **** 	if (__tmp < 1.0)
+ 193:/usr/lib/avr/include/util/delay.h **** 		__ticks = 1;
+ 194:/usr/lib/avr/include/util/delay.h **** 	else if (__tmp > 65535)
+ 195:/usr/lib/avr/include/util/delay.h **** 	{
+ 196:/usr/lib/avr/include/util/delay.h **** 		//	__ticks = requested delay in 1/10 ms
+ 197:/usr/lib/avr/include/util/delay.h **** 		__ticks = (uint16_t) (__ms * 10.0);
+ 198:/usr/lib/avr/include/util/delay.h **** 		while(__ticks)
+ 199:/usr/lib/avr/include/util/delay.h **** 		{
+ 200:/usr/lib/avr/include/util/delay.h **** 			// wait 1/10 ms
+ 201:/usr/lib/avr/include/util/delay.h **** 			_delay_loop_2(((F_CPU) / 4e3) / 10);
+ 202:/usr/lib/avr/include/util/delay.h **** 			__ticks --;
+ 203:/usr/lib/avr/include/util/delay.h **** 		}
+ 204:/usr/lib/avr/include/util/delay.h **** 		return;
+ 205:/usr/lib/avr/include/util/delay.h **** 	}
+ 206:/usr/lib/avr/include/util/delay.h **** 	else
+ 207:/usr/lib/avr/include/util/delay.h **** 		__ticks = (uint16_t)__tmp;
+ 208:/usr/lib/avr/include/util/delay.h **** 	_delay_loop_2(__ticks);
+ 209:/usr/lib/avr/include/util/delay.h **** #endif
+ 210:/usr/lib/avr/include/util/delay.h **** }
+ 211:/usr/lib/avr/include/util/delay.h **** 
+ 212:/usr/lib/avr/include/util/delay.h **** /**
+ 213:/usr/lib/avr/include/util/delay.h ****    \ingroup util_delay
+ 214:/usr/lib/avr/include/util/delay.h **** 
+ 215:/usr/lib/avr/include/util/delay.h ****    Perform a delay of \c __us microseconds, using _delay_loop_1().
+ 216:/usr/lib/avr/include/util/delay.h **** 
+ 217:/usr/lib/avr/include/util/delay.h ****    The macro F_CPU is supposed to be defined to a
+ 218:/usr/lib/avr/include/util/delay.h ****    constant defining the CPU clock frequency (in Hertz).
+ 219:/usr/lib/avr/include/util/delay.h **** 
+ 220:/usr/lib/avr/include/util/delay.h ****    The maximal possible delay is 768 us / F_CPU in MHz.
+ 221:/usr/lib/avr/include/util/delay.h **** 
+ 222:/usr/lib/avr/include/util/delay.h ****    If the user requests a delay greater than the maximal possible one,
+ 223:/usr/lib/avr/include/util/delay.h ****    _delay_us() will automatically call _delay_ms() instead.  The user
+ 224:/usr/lib/avr/include/util/delay.h ****    will not be informed about this case.
+ 225:/usr/lib/avr/include/util/delay.h **** 
+ 226:/usr/lib/avr/include/util/delay.h ****    If the avr-gcc toolchain has __builtin_avr_delay_cycles()
+ 227:/usr/lib/avr/include/util/delay.h ****    support, maximal possible delay is 4294967.295 us/ F_CPU in MHz. For
+ 228:/usr/lib/avr/include/util/delay.h ****    values greater than the maximal possible delay, overflow results in
+ 229:/usr/lib/avr/include/util/delay.h ****    no delay i.e., 0us.
+ 230:/usr/lib/avr/include/util/delay.h **** 
+ 231:/usr/lib/avr/include/util/delay.h ****    Conversion of \c __us into clock cycles may not always result in
+ 232:/usr/lib/avr/include/util/delay.h ****    integer.  By default, the clock cycles rounded up to next
+ 233:/usr/lib/avr/include/util/delay.h ****    integer. This ensures that the user gets at least \c __us
+ 234:/usr/lib/avr/include/util/delay.h ****    microseconds of delay.
+ 235:/usr/lib/avr/include/util/delay.h **** 
+ 236:/usr/lib/avr/include/util/delay.h ****    Alternatively, by defining the macro \c __DELAY_ROUND_DOWN__, or
+ 237:/usr/lib/avr/include/util/delay.h ****    \c __DELAY_ROUND_CLOSEST__, before including this header file, the
+ 238:/usr/lib/avr/include/util/delay.h ****    algorithm can be made to round down, or round to closest integer,
+ 239:/usr/lib/avr/include/util/delay.h ****    respectively.
+ 240:/usr/lib/avr/include/util/delay.h **** 
+ 241:/usr/lib/avr/include/util/delay.h ****    \note
+ 242:/usr/lib/avr/include/util/delay.h **** 
+ 243:/usr/lib/avr/include/util/delay.h ****    The implementation of _delay_ms() based on
+ 244:/usr/lib/avr/include/util/delay.h ****    __builtin_avr_delay_cycles() is not backward compatible with older
+ 245:/usr/lib/avr/include/util/delay.h ****    implementations.  In order to get functionality backward compatible
+ 246:/usr/lib/avr/include/util/delay.h ****    with previous versions, the macro \c __DELAY_BACKWARD_COMPATIBLE__
+ 247:/usr/lib/avr/include/util/delay.h ****    must be defined before including this header file. Also, the
+ 248:/usr/lib/avr/include/util/delay.h ****    backward compatible algorithm will be chosen if the code is
+ 249:/usr/lib/avr/include/util/delay.h ****    compiled in a <em>freestanding environment</em> (GCC option
+ 250:/usr/lib/avr/include/util/delay.h ****    \c -ffreestanding), as the math functions required for rounding are
+ 251:/usr/lib/avr/include/util/delay.h ****    not available to the compiler then.
+ 252:/usr/lib/avr/include/util/delay.h **** 
+ 253:/usr/lib/avr/include/util/delay.h ****  */
+ 254:/usr/lib/avr/include/util/delay.h **** void
+ 255:/usr/lib/avr/include/util/delay.h **** _delay_us(double __us)
+ 256:/usr/lib/avr/include/util/delay.h **** {
+ 257:/usr/lib/avr/include/util/delay.h **** 	double __tmp ;
+ 258:/usr/lib/avr/include/util/delay.h **** #if __HAS_DELAY_CYCLES && defined(__OPTIMIZE__) && \
+ 259:/usr/lib/avr/include/util/delay.h ****   !defined(__DELAY_BACKWARD_COMPATIBLE__) &&	   \
+ 260:/usr/lib/avr/include/util/delay.h ****   __STDC_HOSTED__
+ 261:/usr/lib/avr/include/util/delay.h **** 	uint32_t __ticks_dc;
+ 262:/usr/lib/avr/include/util/delay.h **** 	extern void __builtin_avr_delay_cycles(unsigned long);
+ 263:/usr/lib/avr/include/util/delay.h **** 	__tmp = ((F_CPU) / 1e6) * __us;
+ 264:/usr/lib/avr/include/util/delay.h **** 
+ 265:/usr/lib/avr/include/util/delay.h **** 	#if defined(__DELAY_ROUND_DOWN__)
+ 266:/usr/lib/avr/include/util/delay.h **** 		__ticks_dc = (uint32_t)fabs(__tmp);
+ 267:/usr/lib/avr/include/util/delay.h **** 
+ 268:/usr/lib/avr/include/util/delay.h **** 	#elif defined(__DELAY_ROUND_CLOSEST__)
+ 269:/usr/lib/avr/include/util/delay.h **** 		__ticks_dc = (uint32_t)(fabs(__tmp)+0.5);
+ 270:/usr/lib/avr/include/util/delay.h **** 
+ 271:/usr/lib/avr/include/util/delay.h **** 	#else
+ 272:/usr/lib/avr/include/util/delay.h **** 		//round up by default
+ 273:/usr/lib/avr/include/util/delay.h **** 		__ticks_dc = (uint32_t)(ceil(fabs(__tmp)));
+ 274:/usr/lib/avr/include/util/delay.h **** 	#endif
+ 275:/usr/lib/avr/include/util/delay.h **** 
+ 276:/usr/lib/avr/include/util/delay.h **** 	__builtin_avr_delay_cycles(__ticks_dc);
+ 1200               		.loc 2 276 0
+ 1201 0410 87E5      		ldi r24,lo8(599)
+ 1202 0412 92E0      		ldi r25,hi8(599)
+ 1203 0414 0197      	1:	sbiw r24,1
+ 1204 0416 01F4      		brne 1b
+ 1205 0418 00C0      		rjmp .
+ 1206 041a 0000      		nop
+ 1207               	.LVL136:
+ 1208               	.LBE37:
+ 1209               	.LBE36:
+ 357:main.c        ****     LCD_SendCommand(0x02); // Set to 4-bit mode
+ 1210               		.loc 1 357 0
+ 1211 041c 83E0      		ldi r24,lo8(3)
+ 1212 041e 0E94 0000 		call LCD_SendCommand
+ 1213               	.LVL137:
+ 358:main.c        ****     LCD_SendCommand(0x28); // Function set: 4-bit, 2 lines, 5x8 dots
+ 1214               		.loc 1 358 0
+ 1215 0422 82E0      		ldi r24,lo8(2)
+ 1216 0424 0E94 0000 		call LCD_SendCommand
+ 1217               	.LVL138:
+ 359:main.c        ****     LCD_SendCommand(0x0C); // Display ON, cursor OFF, blink OFF
+ 1218               		.loc 1 359 0
+ 1219 0428 88E2      		ldi r24,lo8(40)
+ 1220 042a 0E94 0000 		call LCD_SendCommand
+ 1221               	.LVL139:
+ 360:main.c        ****     LCD_SendCommand(0x06); // Entry mode set: increment automatically, no shift
+ 1222               		.loc 1 360 0
+ 1223 042e 8CE0      		ldi r24,lo8(12)
+ 1224 0430 0E94 0000 		call LCD_SendCommand
+ 1225               	.LVL140:
+ 361:main.c        ****     LCD_SendCommand(0x01); // Clear display
+ 1226               		.loc 1 361 0
+ 1227 0434 86E0      		ldi r24,lo8(6)
+ 1228 0436 0E94 0000 		call LCD_SendCommand
+ 1229               	.LVL141:
+ 362:main.c        ****     _delay_ms(2);  // Delay after clearing display
+ 1230               		.loc 1 362 0
+ 1231 043a 81E0      		ldi r24,lo8(1)
+ 1232 043c 0E94 0000 		call LCD_SendCommand
+ 1233               	.LVL142:
+ 1234               	.LBB38:
+ 1235               	.LBB39:
+ 187:/usr/lib/avr/include/util/delay.h **** 
+ 1236               		.loc 2 187 0
+ 1237 0440 8FE3      		ldi r24,lo8(7999)
+ 1238 0442 9FE1      		ldi r25,hi8(7999)
+ 1239 0444 0197      	1:	sbiw r24,1
+ 1240 0446 01F4      		brne 1b
+ 1241 0448 00C0      		rjmp .
+ 1242 044a 0000      		nop
+ 1243               	.LVL143:
+ 1244 044c 0895      		ret
+ 1245               	.LBE39:
+ 1246               	.LBE38:
+ 1247               		.cfi_endproc
+ 1248               	.LFE27:
+ 1250               	.global	LCD_SendData
+ 1252               	LCD_SendData:
+ 1253               	.LFB29:
+ 376:main.c        **** 
+ 377:main.c        **** void LCD_SendData(uint8_t data) {
+ 1254               		.loc 1 377 0
+ 1255               		.cfi_startproc
+ 1256               	.LVL144:
+ 1257 044e 1F93      		push r17
+ 1258               	.LCFI38:
+ 1259               		.cfi_def_cfa_offset 3
+ 1260               		.cfi_offset 17, -2
+ 1261 0450 CF93      		push r28
+ 1262               	.LCFI39:
+ 1263               		.cfi_def_cfa_offset 4
+ 1264               		.cfi_offset 28, -3
+ 1265 0452 DF93      		push r29
+ 1266               	.LCFI40:
+ 1267               		.cfi_def_cfa_offset 5
+ 1268               		.cfi_offset 29, -4
+ 1269               	/* prologue: function */
+ 1270               	/* frame size = 0 */
+ 1271               	/* stack size = 3 */
+ 1272               	.L__stack_usage = 3
+ 1273 0454 C82F      		mov r28,r24
+ 378:main.c        ****     i2c_start(LCD_ADDR<<1);
+ 1274               		.loc 1 378 0
+ 1275 0456 8EE4      		ldi r24,lo8(78)
+ 1276               	.LVL145:
+ 1277 0458 0E94 0000 		call i2c_start
+ 1278               	.LVL146:
+ 379:main.c        ****     i2c_write((data & 0xF0) | 0x09); // Send high nibble
+ 1279               		.loc 1 379 0
+ 1280 045c 1C2F      		mov r17,r28
+ 1281 045e 107F      		andi r17,lo8(-16)
+ 1282 0460 D12F      		mov r29,r17
+ 1283 0462 D960      		ori r29,lo8(9)
+ 1284 0464 8D2F      		mov r24,r29
+ 1285 0466 0E94 0000 		call i2c_write
+ 1286               	.LVL147:
+ 380:main.c        ****     i2c_write((data & 0xF0) | 0x0D); // Enable bit high
+ 1287               		.loc 1 380 0
+ 1288 046a 812F      		mov r24,r17
+ 1289 046c 8D60      		ori r24,lo8(13)
+ 1290 046e 0E94 0000 		call i2c_write
+ 1291               	.LVL148:
+ 381:main.c        ****     i2c_write((data & 0xF0) | 0x09); // Enable bit low
+ 1292               		.loc 1 381 0
+ 1293 0472 8D2F      		mov r24,r29
+ 1294 0474 0E94 0000 		call i2c_write
+ 1295               	.LVL149:
+ 382:main.c        ****     i2c_write((data << 4) | 0x09);   // Send low nibble
+ 1296               		.loc 1 382 0
+ 1297 0478 80E1      		ldi r24,lo8(16)
+ 1298 047a C89F      		mul r28,r24
+ 1299 047c E001      		movw r28,r0
+ 1300 047e 1124      		clr __zero_reg__
+ 1301               	.LVL150:
+ 1302 0480 DC2F      		mov r29,r28
+ 1303 0482 D960      		ori r29,lo8(9)
+ 1304 0484 8D2F      		mov r24,r29
+ 1305 0486 0E94 0000 		call i2c_write
+ 1306               	.LVL151:
+ 383:main.c        ****     i2c_write((data << 4) | 0x0D);   // Enable bit high
+ 1307               		.loc 1 383 0
+ 1308 048a 8C2F      		mov r24,r28
+ 1309 048c 8D60      		ori r24,lo8(13)
+ 1310 048e 0E94 0000 		call i2c_write
+ 1311               	.LVL152:
+ 384:main.c        ****     i2c_write((data << 4) | 0x09);   // Enable bit low
+ 1312               		.loc 1 384 0
+ 1313 0492 8D2F      		mov r24,r29
+ 1314 0494 0E94 0000 		call i2c_write
+ 1315               	.LVL153:
+ 1316               	/* epilogue start */
+ 385:main.c        ****     i2c_stop();
+ 386:main.c        **** }
+ 1317               		.loc 1 386 0
+ 1318 0498 DF91      		pop r29
+ 1319 049a CF91      		pop r28
+ 1320 049c 1F91      		pop r17
+ 385:main.c        ****     i2c_stop();
+ 1321               		.loc 1 385 0
+ 1322 049e 0C94 0000 		jmp i2c_stop
+ 1323               	.LVL154:
+ 1324               		.cfi_endproc
+ 1325               	.LFE29:
+ 1327               	.global	LCD_Print
+ 1329               	LCD_Print:
+ 1330               	.LFB30:
+ 387:main.c        **** 
+ 388:main.c        **** void LCD_Print(char *str) {
+ 1331               		.loc 1 388 0
+ 1332               		.cfi_startproc
+ 1333               	.LVL155:
+ 1334 04a2 CF93      		push r28
+ 1335               	.LCFI41:
+ 1336               		.cfi_def_cfa_offset 3
+ 1337               		.cfi_offset 28, -2
+ 1338 04a4 DF93      		push r29
+ 1339               	.LCFI42:
+ 1340               		.cfi_def_cfa_offset 4
+ 1341               		.cfi_offset 29, -3
+ 1342               	/* prologue: function */
+ 1343               	/* frame size = 0 */
+ 1344               	/* stack size = 2 */
+ 1345               	.L__stack_usage = 2
+ 1346 04a6 EC01      		movw r28,r24
+ 1347               	.LVL156:
+ 1348               	.L78:
+ 389:main.c        ****     while (*str) {
+ 1349               		.loc 1 389 0
+ 1350 04a8 8991      		ld r24,Y+
+ 1351               	.LVL157:
+ 1352 04aa 8823      		tst r24
+ 1353 04ac 01F0      		breq .L80
+ 1354               	.LVL158:
+ 390:main.c        ****         LCD_SendData(*str++);
+ 1355               		.loc 1 390 0
+ 1356 04ae 0E94 0000 		call LCD_SendData
+ 1357               	.LVL159:
+ 1358 04b2 00C0      		rjmp .L78
+ 1359               	.LVL160:
+ 1360               	.L80:
+ 1361               	/* epilogue start */
+ 391:main.c        ****     }
+ 392:main.c        **** }
+ 1362               		.loc 1 392 0
+ 1363 04b4 DF91      		pop r29
+ 1364 04b6 CF91      		pop r28
+ 1365               	.LVL161:
+ 1366 04b8 0895      		ret
+ 1367               		.cfi_endproc
+ 1368               	.LFE30:
+ 1370               		.section	.rodata.str1.1,"aMS",@progbits,1
+ 1371               	.LC0:
+ 1372 0000 5363 616E 		.string	"Scan vehicle ID"
+ 1372      2076 6568 
+ 1372      6963 6C65 
+ 1372      2049 4400 
+ 1373               	.LC1:
+ 1374 0010 5363 616E 		.string	"Scanning..."
+ 1374      6E69 6E67 
+ 1374      2E2E 2E00 
+ 1375               	.LC2:
+ 1376 001c 4163 6365 		.string	"Access Granted"
+ 1376      7373 2047 
+ 1376      7261 6E74 
+ 1376      6564 00
+ 1377               	.LC3:
+ 1378 002b 4163 6365 		.string	"Access Denied"
+ 1378      7373 2044 
+ 1378      656E 6965 
+ 1378      6400 
+ 1379               		.section	.text.startup,"ax",@progbits
+ 1380               	.global	main
+ 1382               	main:
+ 1383               	.LFB6:
+  80:main.c        ****     uint8_t status;
+ 1384               		.loc 1 80 0
+ 1385               		.cfi_startproc
+ 1386 0000 CF93      		push r28
+ 1387               	.LCFI43:
+ 1388               		.cfi_def_cfa_offset 3
+ 1389               		.cfi_offset 28, -2
+ 1390 0002 DF93      		push r29
+ 1391               	.LCFI44:
+ 1392               		.cfi_def_cfa_offset 4
+ 1393               		.cfi_offset 29, -3
+ 1394 0004 CDB7      		in r28,__SP_L__
+ 1395 0006 DEB7      		in r29,__SP_H__
+ 1396               	.LCFI45:
+ 1397               		.cfi_def_cfa_register 28
+ 1398 0008 6097      		sbiw r28,16
+ 1399               	.LCFI46:
+ 1400               		.cfi_def_cfa_offset 20
+ 1401 000a 0FB6      		in __tmp_reg__,__SREG__
+ 1402 000c F894      		cli
+ 1403 000e DEBF      		out __SP_H__,r29
+ 1404 0010 0FBE      		out __SREG__,__tmp_reg__
+ 1405 0012 CDBF      		out __SP_L__,r28
+ 1406               	/* prologue: function */
+ 1407               	/* frame size = 16 */
+ 1408               	/* stack size = 18 */
+ 1409               	.L__stack_usage = 18
+  84:main.c        ****     initiate_ignition();
+ 1410               		.loc 1 84 0
+ 1411 0014 0E94 0000 		call initSPI
+ 1412               	.LVL162:
+  85:main.c        ****     MFRC522_init();
+ 1413               		.loc 1 85 0
+ 1414 0018 0E94 0000 		call initiate_ignition
+ 1415               	.LVL163:
+  86:main.c        ****     i2c_init();  // Initialize I2C communication for LCD
+ 1416               		.loc 1 86 0
+ 1417 001c 0E94 0000 		call MFRC522_init
+ 1418               	.LVL164:
+  87:main.c        ****     LCD_Init();
+ 1419               		.loc 1 87 0
+ 1420 0020 0E94 0000 		call i2c_init
+ 1421               	.LVL165:
+  88:main.c        **** 
+ 1422               		.loc 1 88 0
+ 1423 0024 0E94 0000 		call LCD_Init
+ 1424               	.LVL166:
+  90:main.c        **** 
+ 1425               		.loc 1 90 0
+ 1426 0028 539A      		sbi 0xa,3
+ 1427               	.L89:
+  92:main.c        **** 
+ 1428               		.loc 1 92 0
+ 1429 002a 80E0      		ldi r24,lo8(.LC0)
+ 1430 002c 90E0      		ldi r25,hi8(.LC0)
+ 1431 002e 0E94 0000 		call LCD_Print
+ 1432               	.LVL167:
+ 1433               	.L82:
+  95:main.c        ****         if (status == MI_OK) {
+ 1434               		.loc 1 95 0
+ 1435 0032 BE01      		movw r22,r28
+ 1436 0034 6F5F      		subi r22,-1
+ 1437 0036 7F4F      		sbci r23,-1
+ 1438 0038 86E2      		ldi r24,lo8(38)
+ 1439 003a 0E94 0000 		call MFRC522_request
+ 1440               	.LVL168:
+  96:main.c        ****             status = MFRC522_anticoll(str);
+ 1441               		.loc 1 96 0
+ 1442 003e 8111      		cpse r24,__zero_reg__
+ 1443 0040 00C0      		rjmp .L82
+  97:main.c        ****             if (status == MI_OK) {
+ 1444               		.loc 1 97 0
+ 1445 0042 CE01      		movw r24,r28
+ 1446               	.LVL169:
+ 1447 0044 0196      		adiw r24,1
+ 1448 0046 0E94 0000 		call MFRC522_anticoll
+ 1449               	.LVL170:
+  98:main.c        ****                 LCD_SendCommand(0x01);  // Clear the LCD
+ 1450               		.loc 1 98 0
+ 1451 004a 8111      		cpse r24,__zero_reg__
+ 1452 004c 00C0      		rjmp .L82
+  99:main.c        ****                 LCD_Print("Scanning...");
+ 1453               		.loc 1 99 0
+ 1454 004e 81E0      		ldi r24,lo8(1)
+ 1455               	.LVL171:
+ 1456 0050 0E94 0000 		call LCD_SendCommand
+ 1457               	.LVL172:
+ 100:main.c        ****                 _delay_ms(50);
+ 1458               		.loc 1 100 0
+ 1459 0054 80E0      		ldi r24,lo8(.LC1)
+ 1460 0056 90E0      		ldi r25,hi8(.LC1)
+ 1461 0058 0E94 0000 		call LCD_Print
+ 1462               	.LVL173:
+ 1463               	.LBB40:
+ 1464               	.LBB41:
+ 187:/usr/lib/avr/include/util/delay.h **** 
+ 1465               		.loc 2 187 0
+ 1466 005c 2FEF      		ldi r18,lo8(159999)
+ 1467 005e 80E7      		ldi r24,hi8(159999)
+ 1468 0060 92E0      		ldi r25,hlo8(159999)
+ 1469 0062 2150      	1:	subi r18,1
+ 1470 0064 8040      		sbci r24,0
+ 1471 0066 9040      		sbci r25,0
+ 1472 0068 01F4      		brne 1b
+ 1473 006a 00C0      		rjmp .
+ 1474 006c 0000      		nop
+ 1475               	.LVL174:
+ 1476               	.LBE41:
+ 1477               	.LBE40:
+ 103:main.c        ****                     LCD_SendCommand(0x01);  // Clear the LCD
+ 1478               		.loc 1 103 0
+ 1479 006e CE01      		movw r24,r28
+ 1480 0070 0196      		adiw r24,1
+ 1481 0072 0E94 0000 		call checkUID
+ 1482               	.LVL175:
+ 1483 0076 8823      		tst r24
+ 1484 0078 01F0      		breq .L84
+ 104:main.c        ****                     LCD_Print("Access Granted");
+ 1485               		.loc 1 104 0
+ 1486 007a 81E0      		ldi r24,lo8(1)
+ 1487 007c 0E94 0000 		call LCD_SendCommand
+ 1488               	.LVL176:
+ 105:main.c        ****                     ignition_on();  // Ignition will turn on if the card matches predefined UIDs
+ 1489               		.loc 1 105 0
+ 1490 0080 80E0      		ldi r24,lo8(.LC2)
+ 1491 0082 90E0      		ldi r25,hi8(.LC2)
+ 1492 0084 0E94 0000 		call LCD_Print
+ 1493               	.LVL177:
+ 106:main.c        ****                     _delay_ms(200); // Delay to show the message
+ 1494               		.loc 1 106 0
+ 1495 0088 0E94 0000 		call ignition_on
+ 1496               	.LVL178:
+ 1497 008c 00C0      		rjmp .L90
+ 1498               	.LVL179:
+ 1499               	.L84:
+ 109:main.c        ****                     LCD_Print("Access Denied");
+ 1500               		.loc 1 109 0
+ 1501 008e 81E0      		ldi r24,lo8(1)
+ 1502 0090 0E94 0000 		call LCD_SendCommand
+ 1503               	.LVL180:
+ 110:main.c        ****                     _delay_ms(200); // Delay to show the message
+ 1504               		.loc 1 110 0
+ 1505 0094 80E0      		ldi r24,lo8(.LC3)
+ 1506 0096 90E0      		ldi r25,hi8(.LC3)
+ 1507 0098 0E94 0000 		call LCD_Print
+ 1508               	.LVL181:
+ 1509               	.L90:
+ 1510               	.LBB42:
+ 1511               	.LBB43:
+ 187:/usr/lib/avr/include/util/delay.h **** 
+ 1512               		.loc 2 187 0
+ 1513 009c 2FEF      		ldi r18,lo8(639999)
+ 1514 009e 83EC      		ldi r24,hi8(639999)
+ 1515 00a0 99E0      		ldi r25,hlo8(639999)
+ 1516 00a2 2150      	1:	subi r18,1
+ 1517 00a4 8040      		sbci r24,0
+ 1518 00a6 9040      		sbci r25,0
+ 1519 00a8 01F4      		brne 1b
+ 1520 00aa 00C0      		rjmp .
+ 1521 00ac 0000      		nop
+ 1522               	.LBE43:
+ 1523               	.LBE42:
+ 113:main.c        ****                 LCD_Print("Scan vehicle ID");
+ 1524               		.loc 1 113 0
+ 1525 00ae 81E0      		ldi r24,lo8(1)
+ 1526 00b0 0E94 0000 		call LCD_SendCommand
+ 1527               	.LVL182:
+ 1528 00b4 00C0      		rjmp .L89
+ 1529               		.cfi_endproc
+ 1530               	.LFE6:
+ 1532               	.global	validUID2
+ 1533               		.section	.rodata
+ 1536               	validUID2:
+ 1537 0000 23        		.byte	35
+ 1538 0001 B5        		.byte	-75
+ 1539 0002 FA        		.byte	-6
+ 1540 0003 12        		.byte	18
+ 1541               	.global	validUID1
+ 1544               	validUID1:
+ 1545 0004 93        		.byte	-109
+ 1546 0005 F0        		.byte	-16
+ 1547 0006 E1        		.byte	-31
+ 1548 0007 24        		.byte	36
+ 1549               		.text
+ 1550               	.Letext0:
+ 1551               		.file 3 "/usr/lib/avr/include/stdint.h"
+ 1552               		.file 4 "/usr/lib/avr/include/string.h"
+DEFINED SYMBOLS
+                            *ABS*:0000000000000000 main.c
+     /tmp/ccOLPP0Q.s:2      *ABS*:000000000000003e __SP_H__
+     /tmp/ccOLPP0Q.s:3      *ABS*:000000000000003d __SP_L__
+     /tmp/ccOLPP0Q.s:4      *ABS*:000000000000003f __SREG__
+     /tmp/ccOLPP0Q.s:5      *ABS*:0000000000000000 __tmp_reg__
+     /tmp/ccOLPP0Q.s:6      *ABS*:0000000000000001 __zero_reg__
+     /tmp/ccOLPP0Q.s:12     .text:0000000000000000 checkUID
+     /tmp/ccOLPP0Q.s:1544   .rodata:0000000000000004 validUID1
+     /tmp/ccOLPP0Q.s:1536   .rodata:0000000000000000 validUID2
+     /tmp/ccOLPP0Q.s:74     .text:0000000000000038 initSPI
+     /tmp/ccOLPP0Q.s:94     .text:0000000000000042 SPI_send
+     /tmp/ccOLPP0Q.s:118    .text:000000000000004c SPI_receive
+     /tmp/ccOLPP0Q.s:144    .text:000000000000005c MFRC522_write
+     /tmp/ccOLPP0Q.s:182    .text:0000000000000076 MFRC522_reset
+     /tmp/ccOLPP0Q.s:200    .text:000000000000007e MFRC522_read
+     /tmp/ccOLPP0Q.s:230    .text:0000000000000092 MFRC522_setBitMask
+     /tmp/ccOLPP0Q.s:271    .text:00000000000000ac MFRC522_clearBitMask
+     /tmp/ccOLPP0Q.s:314    .text:00000000000000c8 MFRC522_antennaOn
+     /tmp/ccOLPP0Q.s:346    .text:00000000000000dc MFRC522_init
+     /tmp/ccOLPP0Q.s:395    .text:0000000000000114 MFRC522_toCard
+     /tmp/ccOLPP0Q.s:701    .text:000000000000025a MFRC522_request
+     /tmp/ccOLPP0Q.s:792    .text:00000000000002aa MFRC522_anticoll
+     /tmp/ccOLPP0Q.s:901    .text:0000000000000312 initiate_ignition
+     /tmp/ccOLPP0Q.s:917    .text:0000000000000316 ignition_on
+     /tmp/ccOLPP0Q.s:968    .text:0000000000000340 i2c_init
+     /tmp/ccOLPP0Q.s:987    .text:000000000000034c i2c_start
+     /tmp/ccOLPP0Q.s:1024   .text:000000000000036e i2c_stop
+     /tmp/ccOLPP0Q.s:1048   .text:000000000000037e i2c_write
+     /tmp/ccOLPP0Q.s:1077   .text:0000000000000392 LCD_SendCommand
+     /tmp/ccOLPP0Q.s:1154   .text:00000000000003e6 LCD_Init
+     /tmp/ccOLPP0Q.s:1252   .text:000000000000044e LCD_SendData
+     /tmp/ccOLPP0Q.s:1329   .text:00000000000004a2 LCD_Print
+     /tmp/ccOLPP0Q.s:1382   .text.startup:0000000000000000 main
+
+UNDEFINED SYMBOLS
+memcmp
+__do_copy_data
